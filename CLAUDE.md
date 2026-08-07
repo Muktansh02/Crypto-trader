@@ -25,15 +25,14 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture.**
-
-No application code exists yet. This session's deliverable is the complete documentation and architecture set listed below. Implementation has not started.
+**Phase: 0 — Planning & Architecture (complete). Phase 1–3 — not started. A standalone Strategy & Signal Intelligence Engine exists (see below) but does not itself satisfy Phase 4 in `ROADMAP.md`/`TASKS.md` terms.**
 
 ### Completed Phases
-- [x] Phase 0: Project planning, architecture design, and full documentation suite (this session).
+- [x] Phase 0: Project planning, architecture design, and full documentation suite.
+- [~] Strategy & Signal Intelligence Engine: a self-contained module (`backend/app/{domain,strategies,api}`) implementing indicators, feature pipeline, regime detection, 5 reference strategies, signal ensemble/filters, a scope-limited backtest runner, and an in-process API — no DB, no exchange, no auth. Built under a task label of "Phase 6" that does **not** match this repo's own `ROADMAP.md` numbering; functionally it is closest to `ROADMAP.md` Phase 4 plus narrow slices of Phases 7/10/13. **Read `docs/strategy-engine.md` §0 before assuming this satisfies any specific `ROADMAP.md` phase — it does not, on its own, satisfy Phases 1–3, 5, 7, 10, 12, or 13.** 122 tests passing; `ruff`/`black`/`mypy --strict` clean.
 
 ### Pending Phases
-See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
+`ROADMAP.md` Phases 1–3, 5, 6, 7 (full Backtesting Engine), 8–19 are all still fully pending — none of their acceptance criteria (real exchange integration, persisted DB-backed strategy config, Risk Engine gate, live/forward-test data, frontend) are met by the Strategy Engine module above. See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
 1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth)
 2. Exchange Integration Layer (abstract adapter + CoinDCX)
 3. Market Data & Storage
@@ -80,7 +79,7 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 6. Folder Structure
 
-Target structure for Phase 1 onward (not yet created):
+Target structure for Phase 1 onward. **Partially created:** `backend/{pyproject.toml, app/{domain,strategies,api},tests}` exist today as the Strategy & Signal Intelligence Engine (see `docs/strategy-engine.md`); every other directory below is still not created.
 
 ```
 crypto-trader/
@@ -160,11 +159,12 @@ Decisions still open (to be resolved before the relevant phase starts): backgrou
 
 ## 9. Known Issues
 
-None yet — no code exists. This section will track real defects once implementation begins. Do not leave it empty out of laziness once there is something to record.
+- The Strategy & Signal Intelligence Engine has no persistence, no auth, and no live/exchange data feed by design — see `docs/strategy-engine.md` §15 "Known Limitations" for the full list (no Risk Engine, no walk-forward/optimization tooling, non-vectorized indicators, single-timeframe strategies only, no frontend).
+- No other real defects tracked yet since most of the platform still has no code.
 
 ## 10. Current TODO List
 
-See `TASKS.md` for the authoritative, granular list. Immediate next step after this planning session: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation.
+See `TASKS.md` for the authoritative, granular list. Immediate next step: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation — the Strategy Engine module does not remove this dependency.
 
 ## 11. How Future Claude Sessions Should Work
 

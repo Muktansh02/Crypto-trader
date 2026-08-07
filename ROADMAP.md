@@ -72,6 +72,7 @@ Phase 0 is complete. All others are pending and unstarted.
 - **Dependencies:** Phase 3.
 - **Acceptance Criteria:** Reference strategies produce signals against historical data matching hand-verified expected output on a known fixture window; strategy parameters are editable without code changes.
 - **Estimated Effort:** 2–3 weeks.
+- **Implementation note:** the core logic (`IStrategy`, indicator library, 5 reference strategies exceeding the 2 required, regime detection, signal ensemble/filters) was prototyped standalone ahead of this phase's real dependencies — see `docs/strategy-engine.md` and `TASKS.md`. This phase is not complete until it is integrated with DB-backed config (Phase 1) and real market data (Phase 3); the acceptance criteria above are unchanged.
 
 ---
 
