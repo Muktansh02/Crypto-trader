@@ -2,7 +2,7 @@
 
 Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, and an Estimated Effort (rough sizing in engineer-weeks for a single senior full-stack engineer working solo; parallelizable across specialists as the team grows). Phases are intentionally sequential where risk demands it (e.g., Risk Engine before Live Trading) and can overlap where independent (e.g., Frontend Dashboard can start once core APIs stabilize, in parallel with Forecasting).
 
-Phase 0 is complete. All others are pending and unstarted.
+Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see below). Phases 2 and 3 are complete. Phases 6 and 7 are complete (implemented ahead of Phases 4/5, at the explicit direction of an external task spec that only required their integration-boundary interfaces — see `DECISIONS.md` ADR-015 for the numbering mapping and ADR-019 for what "boundary only" means for Phases 4/5 below). Phases 4 and 5 are partially complete (integration-boundary interfaces + `BasicDemoRiskGate` only — no real strategies, no full Risk Engine). Phases 8–19 are pending and unstarted. See `PROJECT_CONTEXT.md` for the full current-state snapshot and `DECISIONS.md` ADR-009 through ADR-019 for the decisions made while implementing Phases 2/3/6/7.
 
 ---
 
@@ -16,104 +16,105 @@ Phase 0 is complete. All others are pending and unstarted.
 
 ---
 
-## Phase 1 — Foundations
+## Phase 1 — Foundations ⚠️ PARTIALLY COMPLETE
 
 - **Objectives:** Stand up the repository skeleton, developer tooling, and the base infrastructure every later phase depends on.
 - **Deliverables:**
-  - Backend/frontend folder scaffolding matching `CLAUDE.md` §6.
-  - `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis).
-  - CI pipeline (GitHub Actions): lint, type-check, unit tests, build, on every PR.
-  - Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
-  - Base database schema + Alembic migrations for `users`, `accounts`, `roles`.
-  - Authentication skeleton: JWT issuance/refresh, password hashing, RBAC scaffolding (`admin`/`trader`/`viewer`).
-  - Structured logging setup (`structlog` or equivalent) wired into FastAPI.
+  - [x] Backend/frontend folder scaffolding matching `CLAUDE.md` §6 (the subset needed so far — `strategies/`, `risk/`, `execution/`, etc. don't exist yet, correctly, since nothing needs them).
+  - [ ] `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis) — **not done**.
+  - [ ] CI pipeline (GitHub Actions) — **not done**.
+  - [x] Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
+  - [x] Base database schema + Alembic migrations for `users`, `accounts` — **minimal subset, no `roles`/`user_roles` table** (see `DECISIONS.md` ADR-011).
+  - [~] Authentication skeleton: JWT issuance done (register/login); refresh-token *consumption* endpoint, password-hash-only (no MFA), **no RBAC scaffolding** — `admin`/`trader`/`viewer` roles don't exist.
+  - [x] Structured logging setup (`structlog`) wired into FastAPI.
 - **Dependencies:** Phase 0.
-- **Acceptance Criteria:** `docker-compose up` brings up a working API that responds to a health-check endpoint, connects to the DB and Redis, and enforces JWT auth on a protected sample route. CI is green on a trivial PR.
-- **Estimated Effort:** 2–3 weeks.
+- **Acceptance Criteria:** Not fully met — no `docker-compose`, no CI. The API does respond to a health-check endpoint and enforces JWT auth on protected routes (verified manually, not via CI).
+- **Estimated Effort:** 2–3 weeks (remaining: CI/CD, docker-compose, RBAC, MFA, pre-commit hooks).
 
 ---
 
-## Phase 2 — Exchange Integration Layer
+## Phase 2 — Exchange Integration Layer ✅ COMPLETE
 
 - **Objectives:** Implement the exchange-agnostic adapter interface and the first concrete CoinDCX adapter.
 - **Deliverables:**
-  - `IExchangeAdapter` interface + shared domain models (`Ticker`, `OrderBook`, `Candle`, `OrderRequest`, `OrderResult`, `AccountBalance`).
-  - `CoinDCXAdapter`: auth (HMAC signing), balance/ticker/orderbook/OHLCV retrieval, order placement/cancellation/status, WebSocket market-data and account-update subscriptions, reconnection/backoff, error mapping.
-  - Adapter factory/registry resolving the active adapter from config.
-  - Encrypted storage and retrieval of exchange API credentials (builds on Phase 1 auth).
-- **Dependencies:** Phase 1.
-- **Acceptance Criteria:** Integration tests against CoinDCX's sandbox/testnet (or recorded fixtures where no sandbox exists) cover balance retrieval, order placement/cancel, and market-data streaming. No CoinDCX-specific code exists outside `exchanges/coindcx/`.
-- **Estimated Effort:** 3 weeks.
+  - [x] `ExchangeProvider` interface (this repo's name for `IExchangeAdapter`) + shared domain models (`Ticker`, `OrderBook`, `Candle`, `Market`, `Trade`, `ExchangeAccount`, `ExchangeBalance`, `ExchangeConnectionStatus`). **Deliberately no `OrderRequest`/`OrderResult`** — no execution capability exists in this codebase at all (`ExecutionInterface` is a sketched, unimplemented, unwired stub).
+  - [x] `CoinDCXProvider`: auth (HMAC signing), balance/ticker/orderbook/OHLCV retrieval, WebSocket market-data subscriptions, reconnection/backoff, error mapping. **No order placement/cancellation/status** — out of scope for this phase by explicit instruction.
+  - [x] Adapter factory/registry (`app/exchanges/registry.py`) resolving the active adapter from config.
+  - [x] Encrypted storage and retrieval of exchange API credentials (envelope encryption, `app/services/credential_vault.py`).
+- **Dependencies:** Phase 1 (partial — sufficient subset was built alongside this phase; see `DECISIONS.md` ADR-011).
+- **Acceptance Criteria:** Integration tests use `respx`-mocked HTTP (no CoinDCX sandbox was available) covering markets/ticker/candles/orderbook/trades retrieval, authenticated account info/balances, and error mapping. No CoinDCX-specific code exists outside `exchanges/coindcx/`.
+- **Estimated Effort:** 3 weeks — actual: this session.
 
 ---
 
-## Phase 3 — Market Data & Storage
+## Phase 3 — Market Data & Storage ✅ COMPLETE
 
 - **Objectives:** Reliable ingestion, normalization, and storage of live and historical market data.
 - **Deliverables:**
-  - Market Data Service consuming the CoinDCX adapter's live feed and persisting normalized ticks/candles to TimescaleDB hypertables.
-  - Historical OHLCV backfill job (on-demand + scheduled).
-  - Redis caching for hot ticker/orderbook snapshots.
-  - Retention/continuous-aggregate policies for multi-timeframe candles.
+  - [x] Market Data Service consuming the CoinDCX adapter's feed (REST + WebSocket) and persisting normalized trades/candles to TimescaleDB-hypertable-ready tables (real TimescaleDB not available in the session sandbox to verify against — conditional hypertable creation is in migration `0001`).
+  - [x] Historical OHLCV backfill job (`app/services/historical_downloader.py`) — on-demand + scheduled + manual + incremental modes, resumable, deduped.
+  - [x] Redis caching for hot ticker/orderbook snapshots (`app/services/cache.py`) — fails soft if Redis is unreachable.
+  - [x] Retention policies for `market_trades`/`ticker_snapshots`/`order_book_snapshots`/`connection_events`. **No continuous aggregates yet** (multi-timeframe candle rollups) — not needed until a consumer requires them.
 - **Dependencies:** Phase 2.
-- **Acceptance Criteria:** Live candles for a configured symbol set are persisted continuously with no gaps under normal operation; a backfill job can populate N months of historical OHLCV on demand; query latency for a 1-year daily-candle range is sub-second.
-- **Estimated Effort:** 2 weeks.
+- **Acceptance Criteria:** Partially verified — the ingestion/backfill/sampling logic is unit- and integration-tested against `MockExchangeProvider` and sqlite; not yet run against a real exchange feed or Postgres+TimescaleDB for a sustained period (no live CoinDCX network access or Postgres instance in the session sandbox).
+- **Estimated Effort:** 2 weeks — actual: this session (combined with Phase 2).
 
 ---
 
-## Phase 4 — Strategy Engine & Technical Indicators
+## Phase 4 — Strategy Engine & Technical Indicators ⚠️ PARTIALLY COMPLETE
 
 - **Objectives:** Pluggable strategy framework and a shared indicator library.
 - **Deliverables:**
-  - `IStrategy` interface, `StrategySignal` model.
-  - Indicator library (SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume-based indicators), computed and cached per timeframe.
-  - At least 2 reference deterministic strategies (e.g., trend-following and mean-reversion) for validation.
-  - Strategy configuration storage (DB-backed, versioned parameters).
+  - [x] `IStrategy` interface, `StrategySignal` model — `backend/app/strategies/interface.py`. Boundary only, per the external task spec's explicit instruction not to build real strategies in the same phase that built Phases 6/7 (see `DECISIONS.md` ADR-019) — no concrete `IStrategy` subclass exists.
+  - [ ] Indicator library (SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume-based indicators), computed and cached per timeframe — only ATR exists (`app/execution/stops.py::compute_atr`, scoped to stop-distance sizing, not a general library).
+  - [ ] At least 2 reference deterministic strategies (e.g., trend-following and mean-reversion) for validation.
+  - [ ] Strategy configuration storage (DB-backed, versioned parameters).
 - **Dependencies:** Phase 3.
-- **Acceptance Criteria:** Reference strategies produce signals against historical data matching hand-verified expected output on a known fixture window; strategy parameters are editable without code changes.
-- **Estimated Effort:** 2–3 weeks.
+- **Acceptance Criteria:** Not met — no reference strategy exists to produce signals yet.
+- **Estimated Effort:** 2–3 weeks (remaining: indicator library + 2 reference strategies + config storage).
 
 ---
 
-## Phase 5 — Risk Engine
+## Phase 5 — Risk Engine ⚠️ PARTIALLY COMPLETE
 
 - **Objectives:** Implement the mandatory, non-bypassable risk gate described in `RISK_ENGINE.md`.
 - **Deliverables:**
-  - Position sizing (fixed-fractional, volatility-adjusted).
-  - Exposure caps (per-asset, per-strategy, portfolio-level).
-  - Max daily loss / drawdown circuit breaker with auto-flatten.
-  - Stop-loss/take-profit and trailing-stop enforcement.
-  - Manual + automatic kill switch.
-  - Per-mode (Demo/Forward-Test/Live) configurable limits with the Live ≤ Forward-Test-validated constraint enforced.
+  - [ ] Position sizing (fixed-fractional, volatility-adjusted).
+  - [x] Exposure caps (per-asset only, via a Demo Account's own configured `max_position_size_pct`/`max_capital_deployed_pct` — not per-strategy or true portfolio-level across multiple accounts) — `BasicDemoRiskGate` (`backend/app/risk/interface.py`).
+  - [ ] Max daily loss / drawdown circuit breaker with auto-flatten.
+  - [x] Stop-loss/take-profit and trailing-stop enforcement — simulation-side (`app/execution/stops.py`), not risk-engine-mandated (Live mode doesn't exist to mandate it for).
+  - [ ] Manual + automatic kill switch.
+  - [~] Per-mode (Demo/Forward-Test/Live) configurable limits — Demo only; Forward-Test/Live modes don't exist yet, so the "Live ≤ Forward-Test-validated" constraint has nothing to enforce against.
 - **Dependencies:** Phase 4 (needs `StrategySignal`/decision shape), Phase 1 (config/DB).
-- **Acceptance Criteria:** Unit tests demonstrate every risk rule vetoing or downsizing a trade in isolation; an integration test proves the kill switch blocks all new orders platform-wide within one polling cycle.
-- **Estimated Effort:** 2–3 weeks.
+- **Acceptance Criteria:** Partially met — `tests/unit/test_risk_gate.py` demonstrates every `BasicDemoRiskGate` rule vetoing/reducing a decision in isolation; no kill switch exists to test.
+- **Estimated Effort:** 2–3 weeks (remaining: position sizing formulas, drawdown circuit breaker, kill switch, true portfolio/per-strategy exposure caps).
 
 ---
 
-## Phase 6 — Execution Engine & Demo Trading
+## Phase 6 — Execution Engine & Demo Trading ✅ COMPLETE (this session — external task spec "Phase 5")
 
 - **Objectives:** Order Management System and the first fully working end-to-end mode: Demo Trading.
 - **Deliverables:**
-  - OMS with idempotent submission, retry/backoff, reconciliation loop.
-  - `SimulatedExecutionAdapter` (fills against live market data, no real orders).
-  - Demo mode wiring: Strategy Engine → Risk Engine → Execution Engine (simulated) → Portfolio.
-- **Dependencies:** Phases 2, 4, 5.
-- **Acceptance Criteria:** A user can enable a strategy in Demo mode and observe simulated orders, fills, and portfolio updates end-to-end via API, matching risk-engine-approved decisions exactly.
-- **Estimated Effort:** 2–3 weeks.
+  - [x] OMS with idempotent submission (client order IDs). Retry/backoff and reconciliation loop are N/A for Demo mode (no exchange calls exist to retry/reconcile against) — relevant once Live mode (Phase 12) exists.
+  - [x] `SimulatedExecutionAdapter` — `DemoExecutionEngine` (`backend/app/execution/demo_engine.py`): order-book-walk or synthetic-candle-volume market/limit fills, configurable fees/slippage/spread-capture/latency, partial fills with reservation (no double-spend), stop-loss/take-profit/trailing-stop.
+  - [x] Demo mode wiring: (manual order / future-Strategy-Engine signal) → `BasicDemoRiskGate` → `DemoExecutionEngine` → `VirtualLedger`/`Position` — end-to-end via `POST /api/v1/demo/accounts/{id}/orders` and the frontend (`frontend/src/app/demo/`). No automated Strategy Engine exists yet to originate signals unattended (Phase 4 partial).
+- **Dependencies:** Phases 2, 4 (partial — boundary only), 5 (partial — `BasicDemoRiskGate` only).
+- **Acceptance Criteria:** Met for manual/API-driven orders: a user can place a Demo order and observe simulated fills and portfolio updates end-to-end via API and UI, matching `BasicDemoRiskGate`-approved decisions exactly (verified in a real browser this session). Not yet met for "enable a strategy" since no strategy exists.
+- **Estimated Effort:** 2–3 weeks — actual: this session (combined with Phase 7).
 
 ---
 
-## Phase 7 — Backtesting Engine
+## Phase 7 — Backtesting Engine ✅ COMPLETE (this session — external task spec "Phase 5", combined with Market Replay)
 
 - **Objectives:** Historical simulation through the identical pipeline used for Demo/Live.
 - **Deliverables:**
-  - Vectorized and event-driven backtest modes.
-  - No-look-ahead-bias enforcement via simulation-clock-windowed data access.
-  - Backtest job runner + result persistence, reusing the Analytics report format.
-- **Dependencies:** Phases 3, 4, 5, 6 (reuses `SimulatedExecutionAdapter`).
-- **Acceptance Criteria:** A backtest over a known historical window reproduces expected trade counts/PnL on a fixed reference strategy (regression-tested); results format matches Forward-Test/Live analytics output.
-- **Estimated Effort:** 3 weeks.
+  - [~] Vectorized and event-driven backtest modes — event-driven only (`MarketReplayEngine`, `backend/app/backtesting/replay.py`); vectorized mode deferred as a performance optimization, not needed at current data scale.
+  - [x] No-look-ahead-bias enforcement via simulation-clock-windowed data access — `MarketReplayEngine.window()` is the only look-ahead-safe accessor; `tests/unit/test_replay_engine.py::TestNoLookAhead`.
+  - [x] Backtest job runner + result persistence — `BacktestRunner` (`backend/app/backtesting/runner.py`), synchronous (`POST /api/v1/backtests` runs and returns immediately — no async job queue yet, consistent with the still-open Celery-vs-Arq decision in `DECISIONS.md`), persisted to `backtests`/`backtest_trades`/`backtest_equity_points`. "Reusing the Analytics report format" doesn't apply yet — no separate Analytics Service exists (Phase 13); `app/backtesting/metrics.py` is the one shared computation both Demo and Backtest use today.
+  - Additionally implemented (beyond this phase's own original scope, because the external task spec required it alongside Backtesting): Market Replay engine (play/pause/1x–100x/max speed, persisted sessions surviving an application restart, `/api/v1/replay/*`).
+- **Dependencies:** Phases 3, 4 (partial), 5 (partial), 6 (reuses `DemoExecutionEngine` directly — no separate `SimulatedExecutionAdapter` class, since Demo mode already *is* simulated).
+- **Acceptance Criteria:** Partially met — determinism is verified (`tests/unit/test_replay_engine.py::TestDeterminism`: identical equity curve regardless of step-by-step vs. `run_to_completion`), but no reference *strategy* exists yet to regression-test trade counts/PnL against (Phase 4 partial); results format is the same `PerformanceMetrics` used for Demo Trading.
+- **Estimated Effort:** 3 weeks — actual: this session (combined with Phase 6).
 
 ---
 

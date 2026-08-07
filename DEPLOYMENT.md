@@ -13,11 +13,35 @@ Status: **planned only** — no environments are provisioned yet. This document 
 | Staging | Pre-production validation, forward-testing against real market data with no real funds | Same topology as production, smaller scale |
 | Production | Live platform, may include real-funds Live trading once Phase 12+ is complete and audited | Containers on Kubernetes or a managed platform (target chosen per `DECISIONS.md` open question) |
 
-## 2. Local Development (Target — Phase 1)
+## 2. Local Development
 
-- `docker-compose.yml` at repo root brings up: `api` (FastAPI, hot-reload), `frontend` (Next.js dev server), `postgres` (with TimescaleDB extension), `redis`, and optionally `minio` (S3-compatible object storage for model artifacts).
-- Configuration via `.env` (gitignored), seeded from `.env.example`.
-- `docker-compose up` should be sufficient to reach a working stack; migrations run automatically on API startup in dev (Alembic), or via an explicit `make migrate` target — exact mechanism to be finalized in Phase 1 and documented here.
+**Target (not yet built):** `docker-compose.yml` at repo root bringing up `api`, `frontend`, `postgres` (+TimescaleDB), `redis`, optionally `minio` — this remains Phase 1 (Foundations) scope and does not exist yet.
+
+**Actual, verified this session (no docker-compose yet):**
+
+```bash
+# Backend
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="sqlite+aiosqlite:///./dev.db"      # or a real postgresql+asyncpg:// URL
+export JWT_SECRET_KEY="<generate a real secret>"
+export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+export CORS_ALLOWED_ORIGINS="http://localhost:3000"      # match the frontend's actual origin
+uvicorn app.main:app --reload --port 8000
+# Schema auto-creates on startup outside ENVIRONMENT=production (DECISIONS.md ADR-010).
+# For a real Postgres target, run `alembic upgrade head` instead of relying on auto-create.
+
+# Frontend
+cd frontend
+npm install
+cp .env.example .env.local   # set NEXT_PUBLIC_API_BASE_URL if not http://localhost:8000/api/v1
+npm run dev
+```
+
+No Redis is required to boot the API — `RedisCache` (`app/services/cache.py`) fails soft (logs a warning, returns `None`) if Redis is unreachable, since it's a hot-cache only, never a system of record. A real Redis is still needed for the hot ticker/order-book cache to actually work in a live deployment.
+
+Migrations run automatically on API startup for any `ENVIRONMENT` other than `production` (`AUTO_CREATE_SCHEMA=true` by default) — production must run `alembic upgrade head` as an explicit deploy step; auto-create is force-disabled there regardless of the flag. See `DECISIONS.md` ADR-010.
 
 ## 3. CI Pipeline (Target — Phase 1)
 
@@ -65,4 +89,4 @@ Per `ROADMAP.md` Phase 17, no environment is permitted to enable real-funds Live
 
 ## 9. Status
 
-No infrastructure exists yet. This document will be filled in with concrete, verified commands and configuration as Phases 1 and 18 are implemented — until then, treat every section above as a target design, not an instruction that can be executed today.
+No infrastructure (docker-compose, CI, staging, production) exists yet — §2's local-dev commands are the only verified-executable part of this document today. §3 (CI Pipeline) and §4 onward remain target design. This document will be filled in further as Phases 1 and 18 are implemented.

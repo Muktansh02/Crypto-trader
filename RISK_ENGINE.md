@@ -2,7 +2,7 @@
 
 The Risk Engine is the platform's non-negotiable safety layer. It is consulted on **every** `TradeDecision`, in **every** mode (Demo, Forward-Test, Live), with no code path allowed to bypass it. See `ARCHITECTURE.md` §10 and `DECISIONS.md` ADR-004 for how it fits the Decision Pipeline.
 
-Status: specification only — not yet implemented (Phase 5 in `ROADMAP.md`).
+Status: specification only — the full engine described below is not yet implemented (`ROADMAP.md` Phase 5). Only the integration boundary exists so far: `backend/app/risk/interface.py` defines `RiskDecision`/`RiskGate` (one-directional authority — approve/reduce/reject, never upgrade) and `BasicDemoRiskGate`, a deliberately minimal implementation limited to a Demo Account's own configured account-level limits (max position size %, max open positions, max capital deployed %, available cash/asset balance). It does **not** implement position-sizing formulas, portfolio-wide exposure caps, the drawdown circuit breaker, or the kill switch — see `DECISIONS.md` ADR-019 for why this exists now (it's what `DemoExecutionEngine`, repo Phase 6, needs to gate demo orders) without being mistaken for this document's actual scope.
 
 ---
 

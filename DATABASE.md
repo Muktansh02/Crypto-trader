@@ -1,6 +1,6 @@
 # DATABASE.md — Database Design
 
-Status: **design only** — no database, migrations, or ORM models exist yet (Phase 1 onward in `ROADMAP.md`). This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`.
+Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) adds the Demo Trading/Backtesting/Replay schema — see §3.2 below. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. `orders`/`trades` (fills)/`positions` in §3 below describe the *original, generic, later-phase* design; the schema actually implemented for this phase is Demo/Backtest-scoped (`demo_orders`/`demo_fills`/`demo_positions` and `backtest_trades`) rather than these generic tables — see §3.2. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§3.2/§4 below are new sections documenting what's actually implemented.
 
 ---
 
@@ -63,15 +63,86 @@ Alert delivery log. `id`, `user_id`, `channel` (`email`/`webhook`/`push`), `even
 ### `audit_log` (general, non-trading)
 Configuration and permission changes (risk limit edits, role changes, kill-switch toggles). `id`, `actor_user_id`, `action`, `target_type`, `target_id`, `before` (`jsonb`), `after` (`jsonb`), `created_at`.
 
+## 3.1 Implemented (Phase 2/3 — Exchange Integration & Market Data)
+
+Implemented in migration `0001`, models in `backend/app/db/models.py`. `users`/`accounts` here are a minimal subset of §3 above (no `roles`/`user_roles` — see `DECISIONS.md` ADR-011); `exchange_credentials` matches §3's design exactly.
+
+### `users` (minimal)
+`id` (uuid), `email` (unique), `password_hash`, `created_at`, `updated_at`. No `mfa_enabled`/`mfa_secret_encrypted` yet.
+
+### `accounts` (minimal)
+`id`, `user_id` (FK), `exchange_name`, `display_name`, `created_at`, `updated_at`. No `mode_default` yet (no Demo/Forward-Test/Live modes exist to default to).
+
+### `exchange_credentials`
+As designed in §3: `id`, `account_id` (FK, unique — one credential set per account), `exchange_name`, `encrypted_api_key`, `encrypted_api_secret`, `wrapped_data_key`, `encryption_key_id`, `created_at`, `updated_at`, `rotated_at`.
+
+### `markets`
+Normalized market metadata (canonical `Market` model). `id`, `exchange`, `symbol` (canonical, e.g. `BTC-INR`), `exchange_symbol` (native), `base_currency`, `target_currency`, `min_quantity`, `max_quantity`, `min_notional`, `price_precision`, `quantity_precision`, `step_size`, `order_types` (json), `status`, `extra` (json — exchange-specific overflow fields), `created_at`, `updated_at`. Unique on `(exchange, symbol)`.
+
+### `ingestion_status`
+Historical-backfill bookkeeping. `id`, `exchange`, `symbol`, `interval`, `mode` (`backfill`/`incremental`/`scheduled`/`manual`), `status` (`pending`/`running`/`completed`/`failed`/`paused`), `range_start`, `range_end`, `cursor` (resume point), `candles_ingested`, `last_error`, `created_at`, `updated_at`. Unique on `(exchange, symbol, interval, mode)` — each mode tracks its own progress independently.
+
+### `data_validation_failures`
+Quarantine log for rejected/invalid inbound market data. `id`, `time`, `exchange`, `symbol` (nullable), `source` (`rest`/`websocket`/`historical_backfill`), `reason`, `raw_payload` (json).
+
+## 3.2 Implemented (Phase 5/6/7 in repo `ROADMAP.md` terms — Demo Trading, Backtesting, Replay)
+
+Implemented in migration `0002`, models in `backend/app/db/models.py` (bottom section). See `DECISIONS.md` ADR-019 for asset-holdings-via-`Position`-not-a-separate-table, ADR-018 for the reservation model these tables support. Domain-layer IDs are `uuid4` hex strings (`app.domain.trading.new_id()`); every table below uses a real `uuid` primary key, converted losslessly at the persistence boundary (`backend/app/db/demo_repository.py::_to_uuid`/`_from_uuid`).
+
+### `demo_accounts`
+A fully isolated paper-trading account. `id`, `user_id` (FK), `name`, `exchange_name`, `base_currency`, `status` (`active`/`reset`), `initial_capital`, `max_capital` (nullable), `max_position_size_pct`, `max_open_positions`, `max_capital_deployed_pct`, `maker_fee_bps`, `taker_fee_bps`, `slippage_model` + `slippage_config` (json), `latency_ms`, `latency_jitter_ms`, `reset_at`, `created_at`, `updated_at`.
+
+### `demo_wallets`
+Cash accounting only (1:1 with `demo_accounts`) — asset holdings live in `demo_positions`, not here (ADR-019). `id`, `account_id` (FK, unique), `available_balance`, `locked_balance`, `realized_pnl_total`, `fees_paid_total`, `created_at`, `updated_at`.
+
+### `demo_orders`
+Mirrors `app.domain.trading.Order` field-for-field. `id`, `client_order_id`, `account_id` (FK), `symbol`, `side`, `order_type`, `status`, `requested_quantity`, `price`, `stop_price`, `trailing_stop` (json, nullable), `filled_quantity`, `average_fill_price`, `fees`, `slippage_cost`, `created_at`, `submitted_at`, `filled_at`, `cancelled_at`, `execution_reason`, `strategy_id`, `signal_id`, `risk_decision_id`.
+
+### `demo_fills`
+One row per (possibly partial) execution. `id`, `order_id` (FK), `account_id` (FK), `symbol`, `side`, `quantity`, `price`, `fee`, `slippage`, `bid`/`ask`/`mid`/`spread`/`spread_pct` (spread captured at execution time, never assumed zero), `liquidity_source` (`orderbook`/`synthetic_candle_volume`/`fallback_reference_price`), `latency_ms`, `executed_at`.
+
+### `demo_positions`
+One row per (account, symbol) — the sole source of truth for asset holdings (ADR-019). `id`, `account_id` (FK), `symbol`, `quantity`, `average_entry_price`, `realized_pnl`, `fees_paid`, `opened_at`, `closed_at`, `updated_at`. Unique on `(account_id, symbol)`.
+
+### `demo_trades`
+Trade-journal entry per closed/reduced position (one per SELL fill that realizes P&L). `id`, `account_id` (FK), `symbol`, `side`, `order_type`, `entry_price`, `exit_price`, `quantity`, `gross_pnl`, `fees`, `slippage`, `net_pnl`, `strategy_id`, `signal_id`, `opened_at`, `closed_at`, `reason` (`position_closed`/`position_reduced`), `market_conditions`/`risk_config`/`execution_details` (json).
+
+### `demo_portfolio_snapshots`
+Equity-curve time series for a demo account, one row per fill. `id`, `account_id` (FK), `time`, `cash_value`, `asset_value`, `portfolio_value`, `unrealized_pnl`, `realized_pnl`, `fees_paid_total`, `total_return`, `return_pct`.
+
+### `backtests`
+One row per backtest run — config + summary results + reproducibility metadata (task spec §"Reproducibility"). `id`, `user_id` (FK), `name` (nullable), `symbol`, `interval`, `exchange`, `base_currency`, `start_time`, `end_time`, `initial_capital`, `final_capital` (nullable), `status` (`running`/`completed`/`no_data`), `config` (json), `dataset_version`, `strategy_version`, `config_version`, `fee_model_version`, `slippage_model_version`, `execution_model_version`, `software_version`, `total_return_pct`/`max_drawdown_pct`/`sharpe_ratio`/`sortino_ratio`/`calmar_ratio`/`win_rate`/`profit_factor` (all nullable — `None` when the sample size is insufficient, never fabricated), `num_trades`, `warnings` (json list), `created_at`, `completed_at`.
+
+### `backtest_trades`
+Same shape as `demo_trades`, scoped by `backtest_id` instead of `account_id` (kept as a separate table rather than one shared `trades` table with a nullable dual-FK, so referential integrity is enforced for both contexts at the DB level).
+
+### `backtest_equity_points`
+Equity-curve time series for a completed backtest. `id`, `backtest_id` (FK), `time`, `portfolio_value`.
+
+### `market_replay_sessions`
+Play/pause/speed-controlled replay session state, persisted so a session survives an application restart mid-replay (task spec §"Recovery"). `id`, `user_id` (FK), `demo_account_id` (FK, nullable), `symbol`, `interval`, `exchange`, `start_time`, `end_time`, `initial_capital`, `speed` (`paused`/`1x`/`2x`/`5x`/`10x`/`50x`/`100x`/`max`), `status` (`paused`/`running`/`completed`), `cursor_index`, `created_at`, `updated_at`.
+
+### `execution_events`
+Append-only execution/audit event log — durable counterpart to the in-process `EventBus` (`backend/app/events/bus.py`), which only lives for the duration of one request. `id`, `time`, `account_id` (FK, nullable), `backtest_id` (FK, nullable), `event_type`, `payload` (json).
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
-### `candles`
-OHLCV data. Hypertable partitioned on `time`. Columns: `time`, `exchange_name`, `symbol`, `interval` (e.g. `1m`/`5m`/`1h`/`1d`), `open`, `high`, `low`, `close`, `volume`. Composite unique constraint on `(exchange_name, symbol, interval, time)`. Continuous aggregates roll `1m` candles up to larger intervals rather than re-ingesting.
+### `candles` (Implemented)
+OHLCV data. Composite primary key `(time, exchange, symbol, interval)` doubles as the dedup/upsert key (`ON CONFLICT DO NOTHING`). Columns: `time`, `exchange`, `symbol`, `interval` (`1m`/`5m`/`15m`/`30m`/`1h`/`2h`/`4h`/`6h`/`8h`/`12h`/`1d`/`3d`/`1w`/`1M`), `open`, `high`, `low`, `close`, `volume` — all price/quantity columns `NUMERIC(38,18)`. Converted to a TimescaleDB hypertable in migration `0001` when the extension is present (silently skipped otherwise, e.g. local sqlite/plain-Postgres). No continuous aggregates yet (planned once multi-timeframe rollups are needed).
 
-### `ticks`
-Raw trade/quote stream, used for high-fidelity backtesting and live pricing. Hypertable partitioned on `time`. Columns: `time`, `exchange_name`, `symbol`, `price`, `quantity`, `side`. Aggressive retention policy (e.g. 30–90 days) — long-term analysis relies on `candles`, not raw ticks.
+### `market_trades` (Implemented — supersedes the originally-planned `ticks` name)
+Raw trade prints (renamed from this document's original `ticks` to avoid clashing with the `trades` table in §3, which is reserved for order *fills*, Phase 6+). `id`, `time`, `exchange`, `symbol`, `trade_id`, `price`, `quantity`, `side`. Unique on `(exchange, symbol, trade_id)` for dedup. Hypertable + **90-day retention policy** (`add_retention_policy`) when TimescaleDB is present.
 
-Retention and compression policies (TimescaleDB native features) are configured per table in Phase 3 and documented here once finalized with concrete values.
+### `ticker_snapshots` (Implemented)
+*Sampled* ticker history (not one row per tick — the authoritative "current" ticker lives in Redis, see `ARCHITECTURE.md` §6 and `DECISIONS.md` ADR-012). Composite PK `(time, exchange, symbol)`. Columns: `last_price`, `bid`, `ask`, `volume_24h`. Written at most once per `ticker_sample_interval_seconds` (default 5s) per symbol by `MarketDataService`. Hypertable + **30-day retention policy**.
+
+### `order_book_snapshots` (Implemented)
+*Sampled* depth snapshots (top-N levels as JSON, not a row per WebSocket update). `id`, `time`, `exchange`, `symbol`, `bids` (json), `asks` (json), `sequence`. Written at most once per `orderbook_sample_interval_seconds` (default 5s) per symbol; the full-fidelity current state lives in-memory in `OrderBookStateManager`, not this table. Hypertable + **30-day retention policy**.
+
+### `connection_events` (Implemented)
+Append-only connection/health event log (connect, disconnect, verify, rate-limit, circuit-breaker trip). `id`, `time`, `exchange`, `event_type`, `detail`. Hypertable + **180-day retention policy**.
+
+See `DECISIONS.md` ADR-012 for the full sampling/retention reasoning.
 
 ## 5. Relationships (Summary)
 
@@ -86,6 +157,15 @@ accounts 1---* positions
 decisions *---1 orders (nullable — a decision may not result in an order)
 strategies 1---* forecasts (via symbol/time correlation, not a hard FK)
 strategies 1---* advisory_opinions
+
+users 1---* demo_accounts 1---1 demo_wallets
+demo_accounts 1---* demo_orders 1---* demo_fills
+demo_accounts 1---* demo_positions
+demo_accounts 1---* demo_trades
+demo_accounts 1---* demo_portfolio_snapshots
+demo_accounts 1---* market_replay_sessions (via demo_account_id)
+users 1---* backtests 1---* backtest_trades
+backtests 1---* backtest_equity_points
 ```
 
 ## 6. Migrations
@@ -101,4 +181,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-No migrations exist yet. This document will be updated with the actual migration history and any deviations as Phases 1–13 implement the schema incrementally.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Both verified against sqlite in the test suite (`0002` upgrade/downgrade/upgrade round-trip also verified manually this session); neither has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3. This document will be updated further as later phases implement the remaining schema.

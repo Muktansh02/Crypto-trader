@@ -1,7 +1,6 @@
 # ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
 
-Status: **Planning phase — no application code written yet.**
-This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
+Status: **Exchange Integration Layer (§5), Market Data (§6), Execution Engine (§11, Demo mode only), and Backtesting Engine (§12) implemented** — see `PROJECT_CONTEXT.md` for the full current-state snapshot and `backend/app/execution/`, `backend/app/portfolio/`, `backend/app/backtesting/` for the actual code. Strategy Engine (§7), Forecasting (§8), full Decision Pipeline (§9) aggregation, and the full Risk Engine (§10) remain design-only beyond a thin integration-boundary interface each (`backend/app/strategies/interface.py`, `backend/app/risk/interface.py`) — see `DECISIONS.md` ADR-015/ADR-019 for the repo-vs-external phase numbering this maps to. This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
 
 ---
 
@@ -114,7 +113,7 @@ Core abstraction: `IExchangeAdapter` (Python `Protocol`/ABC), defined once in `b
 
 All request/response types are exchange-neutral domain models (`OrderRequest`, `Ticker`, `Candle`, etc.), defined once in `backend/app/domain/market.py` and `backend/app/domain/trading.py`. Each adapter translates between exchange-native payloads and these shared models — translation logic never leaks upstream.
 
-**CoinDCX Adapter** (`backend/app/exchanges/coindcx/`) is the first and, for the initial release, only concrete implementation. It handles CoinDCX-specific auth (HMAC signing), REST rate limits, WebSocket reconnection/backoff, and error-code mapping to a shared `ExchangeError` hierarchy.
+**CoinDCX Adapter** (`backend/app/exchanges/coindcx/`) is the first and, for the initial release, only concrete implementation. It handles CoinDCX-specific auth (HMAC signing), REST rate limits, WebSocket reconnection/backoff, and error-code mapping to a shared `ExchangeError` hierarchy. **Implemented** (Phase 2/3 session) — read-only surface only (markets, ticker, candles, order book, trades, account info, balances, connection status); no order-placement method exists on `ExchangeProvider` at all. See `DECISIONS.md` ADR-009 for the CoinDCX-documentation-access caveat affecting the WebSocket layer specifically.
 
 **Adding a new exchange** (future work) means: implement `IExchangeAdapter`, register it in the adapter factory/registry keyed by exchange name, add exchange-specific config schema. No other module changes.
 
@@ -126,6 +125,8 @@ An `ExchangeAdapterFactory` resolves the active adapter(s) from configuration at
 - **Normalization:** All incoming data converted to the shared `Candle`/`Ticker`/`Trade` domain models before persistence — currency pairs, timestamps (UTC, epoch ms), and precision are normalized at the adapter boundary.
 - **Storage:** TimescaleDB hypertables for OHLCV and tick data (efficient time-range queries, retention policies, continuous aggregates for multi-timeframe candles). Redis for hot/last-value caching (current ticker, orderbook snapshot).
 - **Consistency:** A single "market data service" owns writes; all other services read via repository interfaces, never touching exchange APIs directly for data already ingested.
+
+**Implemented** (`backend/app/services/market_data_service.py`, `historical_downloader.py`, `orderbook_manager.py`, `market_health.py`): candles persisted as received; trades persisted per print (deduplicated) with a 90-day retention policy; ticker/order-book sampled to bounded DB write rates with Redis serving the real "current value" (see `DECISIONS.md` ADR-012 for the full sampling/retention design). The historical downloader supports backfill/incremental/scheduled/manual modes, all independently resumable via `ingestion_status`.
 
 ## 7. Strategy Engine
 
@@ -177,6 +178,8 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 - Mandatory kill switch (manual and automatic) that halts all new order placement platform-wide.
 - Separate, independently configurable risk limits for Demo, Forward-Test, and Live modes — Live is never permitted looser limits than Forward-Test used to validate the strategy.
 
+**Implemented so far (integration boundary only):** `backend/app/risk/interface.py` defines `RiskDecision` (APPROVED/REDUCED/REJECTED, one-directional authority — never upgrades a request) and the `RiskGate` protocol every order passes through in `DemoExecutionEngine`. `BasicDemoRiskGate` is the only concrete implementation: it enforces a Demo Account's own configured limits (max position size %, max open positions, max capital deployed %, available balance/asset quantity) — **not** the full policy above (no position-sizing formula, no drawdown circuit breaker, no kill switch). See `DECISIONS.md` ADR-019.
+
 ## 11. Execution Engine
 
 - Order Management System responsible for translating an approved `TradeDecision` into exchange orders via the Exchange Adapter Layer.
@@ -184,12 +187,16 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 - Mode-aware: `DEMO` (simulated fills against live market data, no exchange calls that place real orders), `FORWARD_TEST` (same as Demo but running unattended/continuously against a candidate strategy), `LIVE` (real orders via CoinDCX).
 - Partial fills, cancellations, and exchange-side rejections are modeled explicitly and surfaced to Portfolio and Notification services.
 
+**Implemented (Demo mode only — `backend/app/execution/`):** `ExecutionEngine` ABC + `DemoExecutionEngine` (fully implemented) + `LiveExecutionEngine` (permanently disabled stub, `live_engine.py` — raises unconditionally, no exchange-client reference anywhere in the module, proven by `tests/security/test_no_live_execution.py`). `DemoExecutionEngine` composes: `state_machine.py` (order lifecycle, CREATED→...→terminal, invalid transitions rejected), `market_simulator.py` (order-book-walk or synthetic-candle-volume market/limit fills, spread/mid capture, partial fills), `stops.py` (stop-loss/take-profit fixed-price/fixed-%/ATR, trailing-stop that never retreats), `fees.py` + `slippage.py` (configurable, documented placeholder defaults — ADR-016/ADR-020), `latency.py`. Order-quantity reservation (`VirtualLedger.lock_cash`/`lock_asset`) prevents double-spend across concurrently open orders (ADR-018). `FORWARD_TEST`/`LIVE` modes and idempotent-submission/reconciliation against a *real* exchange remain unimplemented — Demo mode never calls an exchange adapter at all.
+
 ## 12. Backtesting Engine
 
 - Replays historical market data through the *same* Strategy Engine, Forecasting Engine (using point-in-time model versions, no look-ahead), Decision Pipeline, and Risk Engine as live trading — the only swapped component is the Execution Engine, replaced with a `SimulatedExecutionAdapter` that models fills, slippage, and fees.
 - Supports vectorized backtests for fast iteration and event-driven backtests for realistic order-by-order simulation.
 - Enforces no-look-ahead-bias by construction (data access is windowed by simulation clock, not full-series indexing).
 - Produces the same Analytics/Performance report format used for Forward-Test and Live, so results are directly comparable across modes.
+
+**Implemented (`backend/app/backtesting/`):** `MarketReplayEngine` (single-symbol, deterministic, event-driven — `window()` is the only look-ahead-safe candle-history accessor, `step()` advances exactly one bar, `speed` only paces `run_paced()`'s sleep and never changes outputs) reused identically by `BacktestRunner` (fast, unattended, `speed="max"` equivalent) and the live-facing Market Replay API (`/api/v1/replay/*`, paced by repeated `advance()` calls). Both drive the exact same `DemoExecutionEngine` used for live Demo Trading — no separate `SimulatedExecutionAdapter` exists because Demo mode already *is* simulated. `metrics.py` computes the standard performance suite, labeling a metric `None` (with a `warnings` entry) rather than fabricating it when the sample size is insufficient. Reproducibility metadata (`dataset_id`/version, strategy/config/fee/slippage/execution-model/software versions, timestamp) is captured per run and persisted on `backtests`. No Strategy Engine exists yet, so a backtest's `on_bar` hook defaults to `None` — a backtest run today validates the execution/portfolio/metrics machinery against real historical candles, not a trading strategy's edge.
 
 ## 13. Forward Testing
 
