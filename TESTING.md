@@ -48,17 +48,23 @@ Status: **no test suite exists yet** — there is no application code to test. T
 - Exchange API responses recorded as fixtures for adapter tests, refreshed deliberately (not silently) when CoinDCX's API changes.
 - No real exchange credentials or real Claude API keys in test configuration — mocked/faked adapters by default; a small, explicitly-marked set of "live sandbox" tests may use real sandbox credentials injected via CI secrets, run separately from the default fast test suite.
 
-## 5. Running Tests (Target — Phase 1)
+## 5. Running Tests
 
-Exact commands will be finalized with the Phase 1 tooling setup and documented here, expected shape:
+**Backend (implemented):**
 ```
-# Backend
-pytest                     # unit + integration (integration requires docker-compose services up)
-pytest -m unit             # unit only, fast, no infra required
+cd backend
+source .venv/bin/activate   # or: uv venv --python 3.12 .venv && uv pip install -e ".[dev]"
 
-# Frontend
-npm test                   # or pnpm test
+# Requires a reachable PostgreSQL instance for crypto_trader_test (integration
+# tests use a real DB per §2 — not SQLite). docker-compose up -d postgres, or
+# a local Postgres service, both work; tests/conftest.py creates/drops the
+# schema per session automatically.
+pytest                       # unit + integration, 65 tests as of this writing
+pytest --cov=app --cov-report=term-missing   # with coverage (currently 80%)
+pytest tests/unit            # unit only, no DB required
 ```
+
+**Frontend:** not applicable yet — no frontend code exists (`ROADMAP.md` Phase 14).
 
 ## 6. CI Enforcement
 
@@ -70,4 +76,4 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-No tests exist yet because no application code exists yet. This document will gain concrete, verified commands and coverage numbers starting with `ROADMAP.md` Phase 1.
+**Implemented** for the Authentication/User Management/Secure API Credential Vault phase: 65 tests (`backend/tests/unit/`, `backend/tests/integration/`), 80% line coverage on `backend/app`, run against a real PostgreSQL instance (integration) and pure Python (unit — security primitives, envelope encryption including tamper/rotation cases, password policy, rate limiting). `risk/` and `decision_pipeline/` (this document's highest-bar-tested modules) don't exist yet — that coverage bar applies starting `ROADMAP.md` Phase 5/10. No frontend tests exist (no frontend code).

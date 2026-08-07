@@ -25,17 +25,21 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture.**
+**Phase: Authentication, User Management & Secure API Credential Vault — substantially complete.**
 
-No application code exists yet. This session's deliverable is the complete documentation and architecture set listed below. Implementation has not started.
+This corresponds to `ROADMAP.md` Phase 1 (Foundations: repo scaffolding, config, JWT auth, RBAC) plus the credential-vault portion of Phase 2 (encrypted storage/retrieval of exchange API credentials), pulled forward together because they were commissioned as one unit of work. **CoinDCX integration itself (the exchange adapter, HMAC signing, order placement) is explicitly out of scope and not started** — only the secure foundation it will sit on top of.
+
+Backend application code now exists under `backend/` (Python 3.12, FastAPI, SQLAlchemy 2.0 async, Alembic, Argon2id, JWT). No frontend code exists yet (`ROADMAP.md` Phase 14) — this phase is backend-only.
 
 ### Completed Phases
-- [x] Phase 0: Project planning, architecture design, and full documentation suite (this session).
+- [x] Phase 0: Project planning, architecture design, and full documentation suite.
+- [~] Phase 1 (Foundations): repo scaffolding, config/secrets loading, structured logging, base DB schema, JWT auth, RBAC scaffolding — **done**. CI pipeline skeleton — **done** (`.github/workflows/backend-ci.yml`), unverified end-to-end in this session's sandbox (no registry network access for the Docker build step — see `SECURITY.md` §13). Pre-commit hooks — **not yet added**.
+- [~] Phase 2 (Exchange Integration Layer): only the "encrypted storage and retrieval of exchange API credentials" deliverable is done. `IExchangeAdapter`, `CoinDCXAdapter`, and everything else in Phase 2 — **not started**.
 
 ### Pending Phases
 See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
-1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth)
-2. Exchange Integration Layer (abstract adapter + CoinDCX)
+1. Foundations — substantially complete, see above
+2. Exchange Integration Layer (abstract adapter + CoinDCX) — credential vault done, adapter not started
 3. Market Data & Storage
 4. Strategy Engine & Technical Indicators
 5. Risk Engine
@@ -56,11 +60,11 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 4. Coding Standards
 
-*(To be enforced starting Phase 1 — no code exists yet, but these standards are locked in now so Phase 1 starts correctly.)*
+*(Enforced starting this phase for the backend; frontend standards remain locked-in-but-unenforced until Phase 14 creates the frontend.)*
 
 - **Language/runtime:** Python 3.12+ for backend, TypeScript (strict mode) for frontend.
-- **Style:** `black` + `isort` + `ruff` for Python; `eslint` + `prettier` for TypeScript. Enforced via pre-commit hooks and CI — no unformatted code merges.
-- **Typing:** Full type hints on all Python function signatures; `mypy --strict` (or an equivalent gradual-strict configuration recorded in `DECISIONS.md`) run in CI. TypeScript `strict: true`.
+- **Style:** `black` + `isort` + `ruff` for Python; `eslint` + `prettier` for TypeScript. Enforced in CI (`.github/workflows/backend-ci.yml`) for the backend — no unformatted code merges. Pre-commit hooks are not yet configured (tracked in `SECURITY.md` §13 alongside secrets-scanning).
+- **Typing:** Full type hints on all Python function signatures; `mypy --strict` runs clean over `backend/app` (see `backend/pyproject.toml` `[tool.mypy]`) and in CI. TypeScript `strict: true` (not yet applicable — no frontend code).
 - **Architecture layering:** Respect the dependency direction in `ARCHITECTURE.md` §4. Domain layer (`domain/`) never imports from `api/`, `repositories/`, or `adapters/`.
 - **No exchange-specific logic outside `exchanges/<exchange_name>/`.** If you catch yourself writing a CoinDCX-specific `if` anywhere else, stop and move it into the adapter.
 - **No trade execution shortcuts.** Nothing may call an exchange adapter's `place_order` except the Execution Engine, and the Execution Engine only accepts input that has passed the Risk Engine gate.
@@ -80,45 +84,45 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 6. Folder Structure
 
-Target structure for Phase 1 onward (not yet created):
+Current structure — modules marked `(empty)` are placeholders for later phases, not yet created; everything else exists:
 
 ```
 crypto-trader/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                  # FastAPI routers (v1, versioned)
-│   │   ├── core/                 # config, security, logging, startup
-│   │   ├── domain/                # entities, value objects, pure business rules
-│   │   ├── services/               # use-case orchestration
-│   │   ├── repositories/           # persistence, hides SQLAlchemy
-│   │   ├── exchanges/               # IExchangeAdapter + per-exchange implementations
+│   │   ├── api/                  # FastAPI routers: deps.py (DI, RBAC) + v1/ (auth, users, settings, credentials, admin, health)
+│   │   ├── core/                 # config, security (JWT/Argon2id), encryption (vault), logging, rate_limit, csrf, middleware, exceptions, password_policy
+│   │   ├── domain/                # user.py (RBAC enums/permission bundles), credential.py (SupportedExchange, CredentialStatus)
+│   │   ├── schemas/                # Pydantic request/response schemas per resource
+│   │   ├── services/               # AuthService, UserService, VaultService, SettingsService, AdminService, AuditService, EmailSender port
+│   │   ├── repositories/           # Repository pattern: user, role, refresh_token, credential, settings, audit_log
+│   │   ├── db/                      # SQLAlchemy models/, base.py, session.py, seed.py (RBAC seed data)
+│   │   ├── exchanges/               # (empty — Phase 2) IExchangeAdapter + per-exchange implementations
 │   │   │   ├── base.py
 │   │   │   └── coindcx/
-│   │   ├── strategies/              # IStrategy implementations + indicator library
-│   │   ├── forecasting/             # model inference service, model registry client
-│   │   ├── ai_advisory/             # Claude integration (advisory only)
-│   │   ├── decision_pipeline/       # signal aggregator, TradeDecision
-│   │   ├── risk/                    # risk engine
-│   │   ├── execution/               # OMS, simulated + live execution adapters
-│   │   ├── portfolio/               # positions, PnL, reconciliation
-│   │   ├── backtesting/             # backtest runner
-│   │   ├── forward_testing/         # forward-test runner
-│   │   ├── analytics/               # performance metrics
-│   │   ├── notifications/           # alerting
-│   │   ├── db/                      # SQLAlchemy models, Alembic migrations
+│   │   ├── strategies/              # (empty — Phase 4)
+│   │   ├── forecasting/             # (empty — Phase 8)
+│   │   ├── ai_advisory/             # (empty — Phase 9)
+│   │   ├── decision_pipeline/       # (empty — Phase 10)
+│   │   ├── risk/                    # (empty — Phase 5)
+│   │   ├── execution/               # (empty — Phase 6)
+│   │   ├── portfolio/               # (empty — Phase 13)
+│   │   ├── backtesting/             # (empty — Phase 7)
+│   │   ├── forward_testing/         # (empty — Phase 11)
+│   │   ├── analytics/               # (empty — Phase 13)
+│   │   ├── notifications/           # (empty — Phase 15)
 │   │   └── main.py
-│   └── tests/
-│       ├── unit/
-│       ├── integration/
-│       └── fixtures/
-├── frontend/
-│   ├── src/
-│   └── tests/
-├── infra/
-│   ├── docker/
-│   ├── k8s/
-│   └── ci/
-├── scripts/
+│   ├── alembic/                     # migrations (env.py, versions/)
+│   ├── tests/
+│   │   ├── unit/
+│   │   ├── integration/
+│   │   └── conftest.py
+│   ├── pyproject.toml
+│   ├── Dockerfile
+│   └── .env.example
+├── frontend/                        # (empty — Phase 14)
+├── .github/workflows/backend-ci.yml
+├── docker-compose.yml
 ├── CLAUDE.md
 ├── PROJECT_CONTEXT.md
 ├── ARCHITECTURE.md
@@ -156,15 +160,21 @@ See `DECISIONS.md` for the full log. Decisions already locked in during planning
 - PostgreSQL + TimescaleDB for storage; Redis for cache/queue.
 - Python/FastAPI backend, React/Next.js/TypeScript frontend.
 
-Decisions still open (to be resolved before the relevant phase starts): background job framework (Celery vs Arq), model registry tooling (MLflow vs simpler artifact versioning) for Forecasting, exact signal-aggregation weighting formula, frontend state-management library, container orchestration target for production.
+This phase adds (see `DECISIONS.md` ADR-009 through ADR-013): permission-based RBAC with DB-editable role bundles; server-tracked, rotating refresh tokens with reuse-detection; per-record envelope encryption for the credential vault with versioned master keys; CSRF deliberately unwired (bearer-only API); OAuth schema scaffolded but not implemented.
+
+Decisions still open (to be resolved before the relevant phase starts): background job framework (Celery vs Arq), model registry tooling (MLflow vs simpler artifact versioning) for Forecasting, exact signal-aggregation weighting formula, frontend state-management library, container orchestration target for production, and (new) how `accounts` (Phase 2) reconciles with this phase's `user_id`-scoped `exchange_credentials` (`DATABASE.md` §3).
 
 ## 9. Known Issues
 
-None yet — no code exists. This section will track real defects once implementation begins. Do not leave it empty out of laziness once there is something to record.
+- **No bootstrap path for the first admin user** — admin role assignment itself requires an existing admin. See `SECURITY.md` §13 for the tracked resolution options.
+- **MFA (TOTP) is not implemented** — schema columns exist, enrollment/verification flows don't. Required before Phase 12 (Live Trading).
+- **Docker image build was not verified in this session's sandbox** (no network access to the Docker Hub registry) — `Dockerfile`/`docker-compose.yml` are written but should be smoke-tested in an environment with registry access before relying on them.
+- **Secrets-scanning is not wired into CI** — dependency scanning (`pip-audit`) is, but runs advisory (non-blocking) pending a findings-baseline review.
+- **`accounts` vs `user_id`-scoped credentials**: `exchange_credentials.user_id` will need reconciling with the `accounts` entity once Phase 2 introduces it — see `DATABASE.md` §3.
 
 ## 10. Current TODO List
 
-See `TASKS.md` for the authoritative, granular list. Immediate next step after this planning session: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation.
+See `TASKS.md` for the authoritative, granular list. Immediate next step: begin **Phase 2 — Exchange Integration Layer** (CoinDCX adapter), only when explicitly instructed — this phase deliberately stopped short of it. Before that, resolving the known issues above (especially the admin-bootstrap gap) is recommended.
 
 ## 11. How Future Claude Sessions Should Work
 

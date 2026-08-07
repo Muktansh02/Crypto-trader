@@ -6,6 +6,41 @@ Format per entry: **Context → Decision → Consequences → Status**.
 
 ---
 
+## ADR-013: OAuth is schema-ready but not implemented this phase
+
+- **Context:** `CLAUDE.md`'s Phase 3 scope (authentication/user management/vault) requires an "OAuth-ready architecture" without requiring a working OAuth login flow, and without knowing which providers will matter yet.
+- **Decision:** Add an `oauth_accounts` table (`user_id`, `provider`, `provider_user_id`, unique on `(provider, provider_user_id)`) and make `users.password_hash` nullable so a future OAuth-only account can exist without a local password. No provider integration, callback handling, or token exchange is implemented.
+- **Consequences:** A future OAuth phase adds a provider client + callback route + row insert into `oauth_accounts` linked to an existing or newly created `User` — no migration needed on the `users`/`oauth_accounts` tables themselves. Until that phase, the table is unused dead weight; acceptable given the alternative (a later migration touching the identity table) is riskier once real users exist.
+- **Status:** Accepted.
+
+## ADR-012: CSRF protection is not wired into the bearer-token API
+
+- **Context:** `SECURITY.md` calls for "CSRF protection where applicable." CSRF is a cross-site-request-forgery risk specifically when a browser automatically attaches ambient credentials (cookies) to a request the site didn't intend; it does not apply to APIs authenticated purely via an `Authorization: Bearer <token>` header, which browsers never attach automatically.
+- **Decision:** All `/api/v1/*` endpoints in this phase authenticate via bearer access tokens only — no session cookie is ever set by the API. A double-submit-cookie CSRF helper (`app/core/csrf.py`) is implemented and unit-testable but intentionally not wired into any route, held in reserve for a future cookie-based flow (e.g. a browser-only refresh-token cookie) that would need it.
+- **Consequences:** No CSRF middleware overhead or token-echo requirement on the current API surface. If a future phase introduces cookie-based auth for the frontend, `app/core/csrf.py` must be wired in at that point — this is a tracked gap, not an oversight, and is called out in `SECURITY.md`.
+- **Status:** Accepted.
+
+## ADR-011: Credential vault uses per-record envelope encryption with a versioned master key
+
+- **Context:** `SECURITY.md` requires exchange API credentials to be encrypted at rest with an environment-based master key, and this phase additionally requires credential versioning/rotation and forward compatibility with a master-key rotation without a full data re-encrypt.
+- **Decision:** Each secret field (API key/secret/passphrase) is encrypted with a freshly generated, one-time AES-256-GCM data key (DEK); the DEK itself is encrypted ("wrapped") with a master key (KEK) resolved from `VAULT_MASTER_KEY`/`VAULT_MASTER_KEY_VERSION`, and the whole envelope (wrapped DEK + nonces + ciphertext + KEK version tag) is stored as one base64 blob per field (`app/core/encryption.py`). `MasterKeyRegistry` can hold multiple KEK versions simultaneously, so a rotated master key only requires re-wrapping stored DEKs (`EnvelopeEncryptor.rewrap`), not re-encrypting the underlying secrets.
+- **Consequences:** Compromise of one encrypted blob does not expose the master key; master-key rotation is an O(records) re-wrap, not a full re-encrypt; adding an exchange never touches this module (`SupportedExchange` is the only registry point, per `ARCHITECTURE.md` §5). Cost: slightly larger stored ciphertext than raw AES-GCM (JSON envelope + double encryption), judged acceptable for credential-sized secrets.
+- **Status:** Accepted.
+
+## ADR-010: Refresh tokens are server-tracked and rotate on every use
+
+- **Context:** `SECURITY.md` requires revocable sessions (logout, logout-everywhere) and brute-force/session-theft resistance, which a purely stateless JWT refresh token cannot provide (a leaked stateless refresh token remains valid until natural expiry with no way to revoke it).
+- **Decision:** Refresh tokens are opaque random values, stored server-side only as a SHA-256 hash (`refresh_tokens` table) — never in plaintext — alongside a `family_id`. Every `/auth/refresh` call revokes the presented token and issues a new one in the same family. Presenting an already-revoked token is treated as evidence of token theft and revokes the entire family immediately (all sessions descended from that login). `POST /auth/logout` revokes one token; `POST /auth/logout-everywhere` revokes every active token for the user regardless of family.
+- **Consequences:** A stolen-and-reused refresh token is detected and contained automatically; logout/logout-everywhere are real, not just client-side token deletion. Cost: one DB write per token refresh (acceptable; refresh happens far less often than access-token use, which stays fully stateless).
+- **Status:** Accepted.
+
+## ADR-009: RBAC is permission-based, not role-name-based, with roles as reusable bundles
+
+- **Context:** `CLAUDE.md`/`ARCHITECTURE.md` §17 specify `admin`/`trader`/`viewer` roles; this phase also requires an admin foundation with future-editable role/permission management, which a hardcoded `if role == "admin"` check everywhere would not support.
+- **Decision:** Fine-grained `Permission` codes (`app/domain/user.py`, e.g. `users:read_any`, `credentials:write_self`, `admin:manage_roles`) are the unit of authorization; `Role`s are DB-editable bundles of permissions (`role_permissions`), seeded from `DEFAULT_ROLE_PERMISSIONS` at startup (`app/db/seed.py`) but mutable afterwards. API routes depend on `require_permission(code)` (`app/api/deps.py`), never on a role-name string comparison. The active user's permission set is embedded in the access-token JWT at issuance so authorization checks don't require a DB round-trip per request.
+- **Consequences:** Adding a new role or reassigning what `trader` can do is a data change, not a code change. Cost: a role's permission changes only take effect for a user on their next login/refresh (the JWT is the source of truth for the token's lifetime, by design — see ADR-010 on why refresh is cheap) — acceptable given access tokens are short-lived (15 min default).
+- **Status:** Accepted.
+
 ## ADR-008: Frontend framework — React + Next.js + TypeScript
 
 - **Context:** Need a dashboard covering trading blotters, portfolio views, strategy config, backtest UI, and real-time updates. Team familiarity and ecosystem maturity for charting/real-time UI matter.

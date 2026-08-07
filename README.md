@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: Planning & Architecture (Phase 0) complete. No application code has been written yet.** This repository currently contains the full architecture and documentation set that governs all future implementation. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: Authentication, User Management, and the Secure API Credential Vault are implemented** (backend only — see `PROJECT_CONTEXT.md` for the live status snapshot). Exchange integration (CoinDCX), trading logic, and the frontend do not exist yet.
 
 ---
 
@@ -57,7 +57,22 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-No application code exists yet — there is nothing to run. Once Phase 1 (Foundations) lands, this section will be replaced with real local-development setup instructions (`docker-compose up` and friends). Until then, start by reading `CLAUDE.md`.
+Backend only — no frontend exists yet.
+
+```
+cd backend
+uv venv --python 3.12 .venv && source .venv/bin/activate
+uv pip install -e ".[dev]"
+cp .env.example .env   # fill in JWT_SECRET_KEY and VAULT_MASTER_KEY, see comments in the file
+# Bring up Postgres + Redis (docker-compose up -d postgres redis, or local services), then:
+alembic upgrade head
+uvicorn app.main:app --reload
+# API docs: http://localhost:8000/api/docs
+```
+
+Or via Docker: `docker-compose up` from the repo root (builds the API image, starts Postgres/TimescaleDB + Redis, runs migrations on startup). Note: the Docker build was not verified end-to-end in the sandbox that produced this phase — see `SECURITY.md` §13.
+
+Run tests: `cd backend && pytest` (see `TESTING.md` §5).
 
 ## Project Governance
 

@@ -25,26 +25,26 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Phase 1 — Foundations (not started)
+## Phase 1 — Foundations (substantially complete)
 
-- [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
-- [ ] Initialize backend Python project (dependency management, `pyproject.toml`)
-- [ ] Initialize frontend TypeScript/Next.js project
-- [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
-- [ ] Configure `pydantic-settings`-based config loading + `.env.example`
-- [ ] Set up structured logging (`structlog` or equivalent)
-- [ ] Set up Alembic migrations tooling
-- [ ] Create base DB schema: `users`, `accounts`, `roles`
-- [ ] Implement JWT auth (issuance, refresh, password hashing)
-- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
-- [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
-- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
-- [ ] Write foundational unit/integration tests for auth
-- [ ] Update `API_REFERENCE.md` with implemented auth endpoints
-- [ ] Update `DATABASE.md` with implemented schema
-- [ ] Update `CHANGELOG.md`
+- [x] Scaffold `backend/` folder structure per `CLAUDE.md` §6 (`frontend/` deferred to Phase 14)
+- [x] Initialize backend Python project (`pyproject.toml`, Python 3.12, FastAPI/SQLAlchemy 2.0 async/Alembic)
+- [ ] Initialize frontend TypeScript/Next.js project (Phase 14 — out of scope this session)
+- [x] Set up `docker-compose.yml` (API, PostgreSQL+TimescaleDB, Redis — `frontend` service deferred to Phase 14)
+- [x] Configure `pydantic-settings`-based config loading + `.env.example`
+- [x] Set up structured logging (`structlog`, request-ID correlation)
+- [x] Set up Alembic migrations tooling (initial migration generated and verified — `alembic check` reports no drift)
+- [x] Create base DB schema: `users`, `roles`, `permissions`, `role_permissions`, `user_roles` (`accounts` deferred — see `DATABASE.md` §3)
+- [x] Implement JWT auth (issuance, rotating/revocable refresh tokens, Argon2id password hashing)
+- [x] Implement RBAC scaffolding (`admin`/`trader`/`viewer`, permission-based — see `DECISIONS.md` ADR-009)
+- [x] Set up GitHub Actions CI (`.github/workflows/backend-ci.yml`: lint, type-check, test, dependency scan, Docker build) — not yet run on real GitHub Actions infra
+- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`) — not yet added, tracked in `SECURITY.md` §13
+- [x] Write foundational unit/integration tests for auth (65 tests, 80% coverage)
+- [x] Update `API_REFERENCE.md` with implemented auth endpoints
+- [x] Update `DATABASE.md` with implemented schema
+- [x] Update `CHANGELOG.md`
 
-## Phase 2 — Exchange Integration Layer (not started)
+## Phase 2 — Exchange Integration Layer (credential vault done; adapter not started)
 
 - [ ] Define `IExchangeAdapter` interface
 - [ ] Define shared domain models (`Ticker`, `OrderBook`, `Candle`, `OrderRequest`, `OrderResult`, `AccountBalance`)
@@ -55,10 +55,26 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [ ] Implement `CoinDCXAdapter`: WebSocket account-update subscription
 - [ ] Implement `ExchangeError` hierarchy + CoinDCX error-code mapping
 - [ ] Implement adapter factory/registry
-- [ ] Implement encrypted storage/retrieval of exchange API credentials
+- [x] Implement encrypted storage/retrieval of exchange API credentials (`VaultService`, envelope encryption, versioning/rotation, per-credential audit trail — see `DECISIONS.md` ADR-011). Scoped to `SupportedExchange` (coindcx/binance/kraken/coinbase/bybit/okx) so adding an adapter later needs no vault changes.
 - [ ] Integration tests against CoinDCX sandbox/testnet or recorded fixtures
-- [ ] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md` if needed
-- [ ] Update `CHANGELOG.md`
+- [ ] Reconcile `exchange_credentials.user_id` with the `accounts` entity this phase introduces (`DATABASE.md` §3 note)
+- [x] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md` — done for the vault slice; revisit once the adapter ships
+- [x] Update `CHANGELOG.md`
+
+## Cross-Cutting: Authentication, User Management & Secure API Credential Vault (this session — COMPLETE)
+
+Commissioned as one unit spanning the Phase 1 items above plus Phase 2's credential-vault item. Recorded here as its own entry since that's how the work was scoped and delivered, even though it maps onto `ROADMAP.md`'s existing phase numbers rather than introducing a new one.
+
+- [x] User management: profile fields, account status lifecycle, soft delete, preferences (timezone/currency/theme)
+- [x] Authentication: register/login/refresh/logout/logout-everywhere, password reset, email verification (architecture — real delivery is Phase 15), account lockout, rate limiting
+- [x] RBAC: permission-based roles, admin foundation (role/permission management, user activation/suspension, audit review — API only, no dashboard)
+- [x] Secure API Credential Vault: envelope encryption, versioning/rotation, audit logging, multi-exchange-ready
+- [x] Settings module: notification/dashboard/trading/risk/AI/forecasting preference groups
+- [x] Security: structured logging + request IDs, security headers, CORS, input validation, password policy, CSRF reserved (unwired), OAuth reserved (unwired)
+- [x] Versioned REST API for all of the above
+- [x] Tests: 65 tests, unit + integration, 80% coverage
+- [x] Documentation: `CLAUDE.md`, `SECURITY.md`, `DATABASE.md`, `PROJECT_CONTEXT.md`, `CHANGELOG.md`, `API_REFERENCE.md`, `DECISIONS.md` (ADR-009–013), `TASKS.md` (this file) all updated
+- [ ] **Not done, tracked as follow-ups** (see `SECURITY.md` §13 / `CLAUDE.md` §9): MFA, first-admin bootstrap, secrets-scanning in CI, verified Docker build, pre-commit hooks
 
 ## Phase 3 — Market Data & Storage (not started)
 
