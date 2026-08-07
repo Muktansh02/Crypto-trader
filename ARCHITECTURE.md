@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
 
-Status: **Exchange Integration Layer (§5) and Market Data (§6) implemented** — see `PROJECT_CONTEXT.md` for the full current-state snapshot and `backend/app/exchanges/`, `backend/app/services/` for the actual code. Everything else below (Strategy Engine onward) remains design-only. This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
+Status: **Exchange Integration Layer (§5), Market Data (§6), Execution Engine (§11, Demo mode only), and Backtesting Engine (§12) implemented** — see `PROJECT_CONTEXT.md` for the full current-state snapshot and `backend/app/execution/`, `backend/app/portfolio/`, `backend/app/backtesting/` for the actual code. Strategy Engine (§7), Forecasting (§8), full Decision Pipeline (§9) aggregation, and the full Risk Engine (§10) remain design-only beyond a thin integration-boundary interface each (`backend/app/strategies/interface.py`, `backend/app/risk/interface.py`) — see `DECISIONS.md` ADR-015/ADR-019 for the repo-vs-external phase numbering this maps to. This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
 
 ---
 
@@ -178,6 +178,8 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 - Mandatory kill switch (manual and automatic) that halts all new order placement platform-wide.
 - Separate, independently configurable risk limits for Demo, Forward-Test, and Live modes — Live is never permitted looser limits than Forward-Test used to validate the strategy.
 
+**Implemented so far (integration boundary only):** `backend/app/risk/interface.py` defines `RiskDecision` (APPROVED/REDUCED/REJECTED, one-directional authority — never upgrades a request) and the `RiskGate` protocol every order passes through in `DemoExecutionEngine`. `BasicDemoRiskGate` is the only concrete implementation: it enforces a Demo Account's own configured limits (max position size %, max open positions, max capital deployed %, available balance/asset quantity) — **not** the full policy above (no position-sizing formula, no drawdown circuit breaker, no kill switch). See `DECISIONS.md` ADR-019.
+
 ## 11. Execution Engine
 
 - Order Management System responsible for translating an approved `TradeDecision` into exchange orders via the Exchange Adapter Layer.
@@ -185,12 +187,16 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 - Mode-aware: `DEMO` (simulated fills against live market data, no exchange calls that place real orders), `FORWARD_TEST` (same as Demo but running unattended/continuously against a candidate strategy), `LIVE` (real orders via CoinDCX).
 - Partial fills, cancellations, and exchange-side rejections are modeled explicitly and surfaced to Portfolio and Notification services.
 
+**Implemented (Demo mode only — `backend/app/execution/`):** `ExecutionEngine` ABC + `DemoExecutionEngine` (fully implemented) + `LiveExecutionEngine` (permanently disabled stub, `live_engine.py` — raises unconditionally, no exchange-client reference anywhere in the module, proven by `tests/security/test_no_live_execution.py`). `DemoExecutionEngine` composes: `state_machine.py` (order lifecycle, CREATED→...→terminal, invalid transitions rejected), `market_simulator.py` (order-book-walk or synthetic-candle-volume market/limit fills, spread/mid capture, partial fills), `stops.py` (stop-loss/take-profit fixed-price/fixed-%/ATR, trailing-stop that never retreats), `fees.py` + `slippage.py` (configurable, documented placeholder defaults — ADR-016/ADR-020), `latency.py`. Order-quantity reservation (`VirtualLedger.lock_cash`/`lock_asset`) prevents double-spend across concurrently open orders (ADR-018). `FORWARD_TEST`/`LIVE` modes and idempotent-submission/reconciliation against a *real* exchange remain unimplemented — Demo mode never calls an exchange adapter at all.
+
 ## 12. Backtesting Engine
 
 - Replays historical market data through the *same* Strategy Engine, Forecasting Engine (using point-in-time model versions, no look-ahead), Decision Pipeline, and Risk Engine as live trading — the only swapped component is the Execution Engine, replaced with a `SimulatedExecutionAdapter` that models fills, slippage, and fees.
 - Supports vectorized backtests for fast iteration and event-driven backtests for realistic order-by-order simulation.
 - Enforces no-look-ahead-bias by construction (data access is windowed by simulation clock, not full-series indexing).
 - Produces the same Analytics/Performance report format used for Forward-Test and Live, so results are directly comparable across modes.
+
+**Implemented (`backend/app/backtesting/`):** `MarketReplayEngine` (single-symbol, deterministic, event-driven — `window()` is the only look-ahead-safe candle-history accessor, `step()` advances exactly one bar, `speed` only paces `run_paced()`'s sleep and never changes outputs) reused identically by `BacktestRunner` (fast, unattended, `speed="max"` equivalent) and the live-facing Market Replay API (`/api/v1/replay/*`, paced by repeated `advance()` calls). Both drive the exact same `DemoExecutionEngine` used for live Demo Trading — no separate `SimulatedExecutionAdapter` exists because Demo mode already *is* simulated. `metrics.py` computes the standard performance suite, labeling a metric `None` (with a `warnings` entry) rather than fabricating it when the sample size is insufficient. Reproducibility metadata (`dataset_id`/version, strategy/config/fee/slippage/execution-model/software versions, timestamp) is captured per run and persisted on `backtests`. No Strategy Engine exists yet, so a backtest's `on_bar` hook defaults to `None` — a backtest run today validates the execution/portfolio/metrics machinery against real historical candles, not a trading strategy's edge.
 
 ## 13. Forward Testing
 

@@ -4,6 +4,31 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Added — 2026-08-07 (Demo Trading Engine, Market Replay & Backtesting Foundation)
+
+External task spec "Phase 5" — implements this repo's `ROADMAP.md` Phase 6 (Execution Engine & Demo Trading) and Phase 7 (Backtesting Engine) in full, plus integration-boundary-only interfaces for Phase 4 (Strategy Engine) and Phase 5 (Risk Engine). See `DECISIONS.md` ADR-015 for the phase-numbering mapping and ADR-016 through ADR-019 for the other significant decisions made this session.
+
+**Safety (task spec's mandatory critical safety test):** a demo order cannot reach any CoinDCX live order endpoint. `app/execution/demo_engine.py` and `app/execution/live_engine.py` import nothing from `app/exchanges/` or any HTTP client. `LiveExecutionEngine` raises unconditionally from every method. `Settings.live_trading_enabled` remains hard-clamped `False`. Proven in `tests/security/test_no_live_execution.py` (static import analysis + structural isolation + behavioral checks + a full demo-order-lifecycle integration test with the CoinDCX HTTP transport monkeypatched to raise if invoked at all).
+
+- **Backend** (`backend/`, new packages):
+  - `app/domain/trading.py`: `Order`/`Fill`/`Position`/`DemoWalletState`/`TradeJournalEntry`/`TrailingStopConfig` domain models.
+  - `app/execution/`: order state machine (every valid/invalid transition tested), configurable fee/slippage/latency models (documented placeholder defaults), market/limit order simulator (real order-book walk, or a documented synthetic-candle-volume fallback for backtesting), stop-loss (fixed-price/fixed-%/ATR)/take-profit/trailing-stop (never retreats), `DemoExecutionEngine` (fully implemented) + `LiveExecutionEngine` (permanently disabled stub).
+  - `app/strategies/interface.py`, `app/risk/interface.py`: `IStrategy`/`StrategySignal` and `RiskDecision`/`RiskGate`/`BasicDemoRiskGate` — integration boundaries only, no real strategy or full risk engine.
+  - `app/events/`: lightweight in-process event bus + domain events.
+  - `app/portfolio/`: `VirtualLedger` (cash accounting with order-quantity reservation to prevent double-spend across concurrent open orders), position engine (weighted-average entry, realized P&L), P&L helpers.
+  - `app/backtesting/`: `MarketReplayEngine` (deterministic, no-look-ahead-by-construction, play/pause/1x–100x/max speed), `BacktestRunner`, `metrics.py` (full performance suite — total return, win/loss rate, profit factor, drawdown, Sharpe/Sortino/Calmar, etc. — labels a metric unavailable rather than fabricating it when the sample size is insufficient).
+  - Database: 12 new tables (`demo_accounts`, `demo_wallets`, `demo_orders`, `demo_fills`, `demo_positions`, `demo_trades`, `demo_portfolio_snapshots`, `backtests`, `backtest_trades`, `backtest_equity_points`, `market_replay_sessions`, `execution_events` — migration `0002`) + full recovery-after-restart support (`app/db/demo_repository.py`).
+  - Services: `demo_account_service.py`, `backtest_service.py`, `replay_service.py` — DB-transaction-owning orchestration; nothing here ever trusts a client-supplied balance/price/P&L.
+  - API: `/api/v1/demo/*` (accounts, portfolio, positions, orders incl. manual placement/cancel/conditional-re-evaluation, trade journal), `/api/v1/backtests` (run/list/detail), `/api/v1/replay/*` (session lifecycle).
+  - 224 new tests (unit + integration + a dedicated `tests/security/` package); full suite 339 tests, all passing (339/339, verified across repeated runs — see `TESTING.md` §8 for a note on transient flakiness observed once under background resource contention). `ruff`/`black`/`mypy` clean.
+- **Frontend** (`frontend/`): `/demo` (overview + create account), `/demo/[id]` (Portfolio/Positions/Orders/Trade History/Settings tabs, manual order placement form), `/demo/[id]/replay` (Market Replay controls), `/demo/backtests` (run + list + detail view). Verified end-to-end in a real browser this session (golden path: create account → place market order → portfolio updates → close position → trade journal records correct net P&L). `npm run build`/`lint`/`tsc --noEmit`/`vitest run` all pass.
+- **Documentation:** `DECISIONS.md` ADR-015 through ADR-019 (phase-numbering mapping, fee-schedule placeholder, synthetic-liquidity model, order-reservation model, asset-holdings-via-Position consolidation); updates to `PROJECT_CONTEXT.md`, `CLAUDE.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `SECURITY.md`, `RISK_ENGINE.md`, `TESTING.md`, `TASKS.md`.
+
+### Notes
+- Two backend tests (`tests/integration/test_market_data_service.py::test_ticker_sampling_throttles_db_writes`, `::test_handle_orderbook_event_updates_state_manager_and_samples`) were observed intermittently failing while background dev-server processes were running (reproduced on the unmodified Phase 4 baseline too, so unrelated to this session's code) — the suite ran green consistently once those processes were stopped; tracked in `TASKS.md` in case the flakiness recurs.
+- CoinDCX's real fee schedule remains unverified (network still unreachable in this session's sandbox, same as ADR-009) — `app/execution/fees.py`'s default rate is an explicitly documented placeholder, not CoinDCX's actual published schedule.
+- Next milestone: Phase 4 (Strategy Engine) is now the highest-value next step — the Execution Engine and Backtesting foundation it will plug into already exist and are tested. The full Risk Engine (Phase 5) remains a hard prerequisite before Live Trading (Phase 12) can be considered. See `PROJECT_CONTEXT.md`.
+
 ### Added — 2026-08-07 (CoinDCX Integration & Real-Time Market Data Infrastructure)
 - **Backend** (`backend/`, Python 3.11, FastAPI, SQLAlchemy 2.0 async): first application code in the repository.
   - Exchange abstraction (`app/exchanges/base.py::ExchangeProvider`, `ExchangeReadOnlyClient`, unimplemented/unwired `ExecutionInterface` stub) and registry.

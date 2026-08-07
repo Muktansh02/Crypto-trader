@@ -22,8 +22,11 @@ from app.domain.errors import ExchangeError
 from app.exchanges.base import ExchangeReadOnlyClient
 from app.exchanges.coindcx.provider import CoinDCXProvider
 from app.services.account_sync_service import AccountSyncService
+from app.services.backtest_service import BacktestService
 from app.services.credential_vault import CredentialVault
+from app.services.demo_account_service import DemoAccountService
 from app.services.market_health import MarketHealthTracker
+from app.services.replay_service import ReplayService
 
 logger = get_logger(__name__)
 
@@ -56,6 +59,15 @@ async def lifespan(app: FastAPI):
     app.state.credential_vault = CredentialVault(settings.credential_vault_master_key)
     app.state.account_sync_service = AccountSyncService(settings, app.state.credential_vault)
 
+    # Phase 5 — Demo Trading Engine, Market Replay, Backtesting Foundation.
+    # `demo_account_service` is the only thing here that can ever produce a
+    # simulated order/fill; it holds no reference to any order-placement
+    # capable exchange client — see app/execution/live_engine.py and
+    # tests/security/test_no_live_execution.py.
+    app.state.demo_account_service = DemoAccountService(market_client)
+    app.state.backtest_service = BacktestService()
+    app.state.replay_service = ReplayService(app.state.demo_account_service)
+
     logger.info("app_startup", live_trading_enabled=settings.live_trading_enabled)
     try:
         yield
@@ -68,8 +80,8 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="Crypto Trader — Phase 4: CoinDCX Integration",
-        version="0.4.0",
+        title="Crypto Trader — Phase 5: Demo Trading Engine & Backtesting Foundation",
+        version="0.5.0",
         lifespan=lifespan,
     )
     app.add_middleware(

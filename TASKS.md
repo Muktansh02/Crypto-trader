@@ -81,10 +81,10 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Minimal Next.js frontend: connection page + dashboard widgets, verified end-to-end in a real browser
 - [x] 115 backend tests + 9 frontend tests, `ruff`/`mypy`/`eslint`/`tsc` clean
 
-## Phase 4 — Strategy Engine & Technical Indicators (not started)
+## Phase 4 — Strategy Engine & Technical Indicators (PARTIAL — integration boundary only, see DECISIONS.md ADR-019)
 
-- [ ] Define `IStrategy` interface and `StrategySignal` model
-- [ ] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators
+- [x] Define `IStrategy` interface and `StrategySignal` model (`app/strategies/interface.py` — boundary only, per task-spec instruction not to build real strategies yet)
+- [ ] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators (only ATR exists so far, `app/execution/stops.py::compute_atr`, for stop-distance sizing — not a general indicator library)
 - [ ] Per-timeframe indicator caching
 - [ ] Reference strategy #1 (trend-following)
 - [ ] Reference strategy #2 (mean-reversion)
@@ -92,40 +92,56 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [ ] Tests against known fixture windows
 - [ ] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
 
-## Phase 5 — Risk Engine (not started)
+## Phase 5 — Risk Engine (PARTIAL — integration boundary + account-level-only gate, see DECISIONS.md ADR-019)
 
 - [ ] Position sizing: fixed-fractional
 - [ ] Position sizing: volatility-adjusted
-- [ ] Exposure caps: per-asset, per-strategy, portfolio-level
+- [x] Exposure caps: per-asset (max position size %, max capital deployed % — account-level only, not portfolio-wide/per-strategy) — `BasicDemoRiskGate` (`app/risk/interface.py`)
 - [ ] Max daily loss / drawdown circuit breaker + auto-flatten
-- [ ] Stop-loss / take-profit enforcement
-- [ ] Trailing-stop management
+- [x] Stop-loss / take-profit enforcement (simulation-side: `app/execution/stops.py` — not risk-engine-mandated on every order yet)
+- [x] Trailing-stop management (never moves backward — `app/execution/stops.py::TrailingStopState`/`advance_trailing_stop`)
 - [ ] Manual kill switch
 - [ ] Automatic kill switch triggers
-- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live)
-- [ ] Unit tests per risk rule
-- [ ] Integration test: kill switch blocks all order placement
-- [ ] Update `RISK_ENGINE.md`, `CHANGELOG.md`
+- [x] Per-mode risk limit configuration — Demo only so far (`DemoAccount.max_position_size_pct`/`max_open_positions`/`max_capital_deployed_pct`); Forward-Test/Live modes don't exist yet
+- [x] Unit tests per risk rule (`tests/unit/test_risk_gate.py` — for `BasicDemoRiskGate`'s rules)
+- [ ] Integration test: kill switch blocks all order placement (no kill switch exists yet)
+- [ ] Update `RISK_ENGINE.md` — done this session (status note added, full engine still spec-only)
 
-## Phase 6 — Execution Engine & Demo Trading (not started)
+## Phase 6 — Execution Engine & Demo Trading ✅ DONE (this session — task-spec "Phase 5")
 
-- [ ] OMS: idempotent order submission (client order IDs)
-- [ ] OMS: retry/backoff on transient errors
-- [ ] OMS: reconciliation loop
-- [ ] `SimulatedExecutionAdapter`
-- [ ] Wire Demo mode end-to-end (Strategy → Risk → Execution(sim) → Portfolio)
-- [ ] Tests: simulated fills, partials, cancellations
-- [ ] Update `API_REFERENCE.md`, `CHANGELOG.md`
+- [x] OMS: idempotent order submission (client order IDs) — `Order.client_order_id`
+- [ ] OMS: retry/backoff on transient errors — N/A for Demo mode (no exchange calls); relevant only once Live mode exists
+- [ ] OMS: reconciliation loop — N/A for Demo mode; relevant only once Live mode exists
+- [x] `SimulatedExecutionAdapter` — `DemoExecutionEngine` (`app/execution/demo_engine.py`), composing `market_simulator.py`/`stops.py`/`fees.py`/`slippage.py`/`latency.py`/`state_machine.py`
+- [x] Wire Demo mode end-to-end (Strategy → Risk → Execution(sim) → Portfolio) — manual/API-driven order placement → `BasicDemoRiskGate` → `DemoExecutionEngine` → `VirtualLedger`/`Position` (no automated Strategy Engine exists yet to originate signals — orders are placed manually via `/api/v1/demo/accounts/{id}/orders` or a replay `on_bar` hook)
+- [x] Tests: simulated fills, partials, cancellations — `tests/unit/test_demo_engine.py`, `tests/integration/test_demo_trading_api.py`
+- [x] Order state machine (CREATED→SUBMITTED→OPEN→PARTIALLY_FILLED→FILLED, +REJECTED/CANCELLED/EXPIRED/FAILED) with tests for every valid/invalid transition — `app/execution/state_machine.py`, `tests/unit/test_order_state_machine.py`
+- [x] Configurable fee model (per exchange/market/order-type/maker-taker/account/strategy) — `app/execution/fees.py` (placeholder default rate, `DECISIONS.md` ADR-016)
+- [x] Configurable slippage model (fixed/volatility-adjusted/size-adjusted/order-book-aware) — `app/execution/slippage.py`
+- [x] Spread capture at execution time (bid/ask/mid/spread/spread_pct on every `Fill`) — never assumes bid==ask
+- [x] Configurable simulated latency — `app/execution/latency.py`
+- [x] Partial fills with remainder tracking + reservation — `DECISIONS.md` ADR-018
+- [x] Live-market paper trading (CoinDCX ticker/order-book → `DemoExecutionEngine` → virtual fill → virtual portfolio) — `app/services/demo_account_service.py`
+- [x] Demo account config (initial capital, base currency, max capital, max position size, max open positions, fees, slippage, latency) — `DemoAccount` model + `/api/v1/demo/accounts` POST
+- [x] Demo wallet (available/locked/asset/cash/portfolio value, unrealized/realized P&L, fees paid, total return/%) — `DemoWalletState`, `VirtualLedger.snapshot`
+- [x] Trade journal (auto-generated per closed/reduced position) — `TradeJournalEntry`, `demo_trades` table
+- [x] Demo dashboard (Overview/Portfolio/Positions/Orders/Trade History/Settings) — `frontend/src/app/demo/`
+- [x] Manual demo order placement UI + API, cancel, close position, reset account
+- [x] Critical safety test: demo order cannot reach any CoinDCX live order endpoint — `tests/security/test_no_live_execution.py`
+- [x] Update `API_REFERENCE.md`, `DATABASE.md`, `SECURITY.md`, `CHANGELOG.md` — done this session
 
-## Phase 7 — Backtesting Engine (not started)
+## Phase 7 — Backtesting Engine ✅ DONE (this session — task-spec "Phase 5", combined with Market Replay)
 
-- [ ] Vectorized backtest mode
-- [ ] Event-driven backtest mode
-- [ ] No-look-ahead-bias enforcement (simulation-clock windowing)
-- [ ] Backtest job runner + result persistence
-- [ ] Reuse Analytics report format
-- [ ] Regression tests against known reference strategy/window
-- [ ] Update `TESTING.md`, `CHANGELOG.md`
+- [ ] Vectorized backtest mode — not implemented; only event-driven exists (adequate at this data scale; vectorized mode would be a performance optimization, not a correctness requirement, for a later phase)
+- [x] Event-driven backtest mode — `MarketReplayEngine.run_to_completion` (`app/backtesting/replay.py`) via `BacktestRunner` (`app/backtesting/runner.py`)
+- [x] No-look-ahead-bias enforcement (simulation-clock windowing) — `MarketReplayEngine.window()` is the only look-ahead-safe candle-history accessor; `tests/unit/test_replay_engine.py::TestNoLookAhead`
+- [x] Backtest job runner + result persistence — synchronous (`POST /api/v1/backtests` runs and returns the result immediately; no async job queue yet, consistent with no Celery/Arq decision made — `DECISIONS.md` open questions), persisted to `backtests`/`backtest_trades`/`backtest_equity_points`
+- [ ] Reuse Analytics report format — no separate Analytics Service exists yet (repo Phase 13); `app/backtesting/metrics.py` is the shared computation both Demo and Backtest use today
+- [x] Regression tests against known reference strategy/window — determinism tests instead (`tests/unit/test_replay_engine.py::TestDeterminism`); no reference *strategy* exists yet (repo Phase 4) to regression-test against
+- [x] Market Replay engine: play/pause/speed control (paused/1x/2x/5x/10x/50x/100x/max), persisted sessions surviving restart — `MarketReplaySession`, `/api/v1/replay/*`
+- [x] Performance metrics: total return, cumulative P&L, win/loss rate, avg win/loss, profit factor, max/avg drawdown, recovery factor, avg trade duration, expectancy, volatility, Sharpe/Sortino/Calmar — `app/backtesting/metrics.py`, unavailable metrics labeled `None` + `warnings`, never fabricated
+- [x] Reproducibility metadata (dataset/strategy/config/fee/slippage/execution-model/software version + timestamp) — `ReproducibilityMetadata`, persisted per backtest
+- [x] Update `TESTING.md`, `CHANGELOG.md` — done this session
 
 ## Phase 8 — Forecasting Models (not started)
 
@@ -249,3 +265,13 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [ ] Upgrade frontend to Next.js 16.x + React 19 to close the remaining `npm audit` advisories (`DECISIONS.md` ADR-014) — verify App Router pages still work after the bump.
 - [ ] Complete remaining Phase 1 (Foundations) scope: docker-compose dev environment, CI pipeline, RBAC (`admin`/`trader`/`viewer`), MFA, refresh-token rotation/revocation, pre-commit hooks.
 - [ ] Wire a `/api/v1/ws` multiplexed WebSocket gateway so the frontend can subscribe to live ticks/order-book updates directly, instead of only REST-polling `/market/*` (the backend's internal CoinDCX WebSocket manager and `MarketDataService` already exist — only the frontend-facing broadcast layer is missing).
+
+## Carried-over from this session (Demo Trading / Backtesting / Replay)
+
+- [ ] `tests/integration/test_market_data_service.py::test_ticker_sampling_throttles_db_writes` and `::test_handle_orderbook_event_updates_state_manager_and_samples` were observed intermittently failing in this session's sandbox (reproduced on the unmodified Phase 4 baseline too via `git stash`, so unrelated to this session's changes) while background dev-server processes were competing for resources; the full suite ran green (339/339) consistently once those were stopped. Likely resource-contention flakiness, not a logic bug — worth a closer look if it recurs in CI.
+- [ ] Run Alembic migration `0002` against a real PostgreSQL + TimescaleDB instance (only sqlite was available in the session sandbox — upgrade/downgrade/upgrade round-trip verified there).
+- [ ] Verify CoinDCX's actual published fee schedule and replace `app/execution/fees.py::DEFAULT_PLACEHOLDER_FEE_RATE` — currently a documented 10bps/10bps placeholder, not CoinDCX's real rate (`DECISIONS.md` ADR-016).
+- [ ] Implement the full `RISK_ENGINE.md` Risk Engine (repo Phase 5) — position sizing, portfolio-wide exposure caps, drawdown circuit breaker, kill switch — and wire it in as (or alongside) the `RiskGate` `BasicDemoRiskGate` currently satisfies.
+- [ ] Implement the Strategy Engine (repo Phase 4) and wire a real `on_bar` hook into `MarketReplayEngine`/`BacktestRunner` so backtests exercise actual trading logic, not just the execution/portfolio/metrics machinery.
+- [ ] Vectorized backtest mode (performance optimization once real strategies make backtests slow enough to matter).
+- [ ] A `/api/v1/ws`-based live-paced Market Replay stream (`MarketReplayEngine.run_paced` already exists server-side; only a WebSocket gateway to drive it from the frontend without polling `advance()` is missing) — same underlying gap as the WebSocket-gateway item above.

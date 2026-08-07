@@ -1,6 +1,6 @@
 # DATABASE.md — Database Design
 
-Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. `strategies`, `strategy_configs`, `risk_profiles`, `orders`, `trades` (fills), `positions`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§4 below are new sections documenting what's actually implemented.
+Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) adds the Demo Trading/Backtesting/Replay schema — see §3.2 below. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. `orders`/`trades` (fills)/`positions` in §3 below describe the *original, generic, later-phase* design; the schema actually implemented for this phase is Demo/Backtest-scoped (`demo_orders`/`demo_fills`/`demo_positions` and `backtest_trades`) rather than these generic tables — see §3.2. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§3.2/§4 below are new sections documenting what's actually implemented.
 
 ---
 
@@ -85,6 +85,46 @@ Historical-backfill bookkeeping. `id`, `exchange`, `symbol`, `interval`, `mode` 
 ### `data_validation_failures`
 Quarantine log for rejected/invalid inbound market data. `id`, `time`, `exchange`, `symbol` (nullable), `source` (`rest`/`websocket`/`historical_backfill`), `reason`, `raw_payload` (json).
 
+## 3.2 Implemented (Phase 5/6/7 in repo `ROADMAP.md` terms — Demo Trading, Backtesting, Replay)
+
+Implemented in migration `0002`, models in `backend/app/db/models.py` (bottom section). See `DECISIONS.md` ADR-019 for asset-holdings-via-`Position`-not-a-separate-table, ADR-018 for the reservation model these tables support. Domain-layer IDs are `uuid4` hex strings (`app.domain.trading.new_id()`); every table below uses a real `uuid` primary key, converted losslessly at the persistence boundary (`backend/app/db/demo_repository.py::_to_uuid`/`_from_uuid`).
+
+### `demo_accounts`
+A fully isolated paper-trading account. `id`, `user_id` (FK), `name`, `exchange_name`, `base_currency`, `status` (`active`/`reset`), `initial_capital`, `max_capital` (nullable), `max_position_size_pct`, `max_open_positions`, `max_capital_deployed_pct`, `maker_fee_bps`, `taker_fee_bps`, `slippage_model` + `slippage_config` (json), `latency_ms`, `latency_jitter_ms`, `reset_at`, `created_at`, `updated_at`.
+
+### `demo_wallets`
+Cash accounting only (1:1 with `demo_accounts`) — asset holdings live in `demo_positions`, not here (ADR-019). `id`, `account_id` (FK, unique), `available_balance`, `locked_balance`, `realized_pnl_total`, `fees_paid_total`, `created_at`, `updated_at`.
+
+### `demo_orders`
+Mirrors `app.domain.trading.Order` field-for-field. `id`, `client_order_id`, `account_id` (FK), `symbol`, `side`, `order_type`, `status`, `requested_quantity`, `price`, `stop_price`, `trailing_stop` (json, nullable), `filled_quantity`, `average_fill_price`, `fees`, `slippage_cost`, `created_at`, `submitted_at`, `filled_at`, `cancelled_at`, `execution_reason`, `strategy_id`, `signal_id`, `risk_decision_id`.
+
+### `demo_fills`
+One row per (possibly partial) execution. `id`, `order_id` (FK), `account_id` (FK), `symbol`, `side`, `quantity`, `price`, `fee`, `slippage`, `bid`/`ask`/`mid`/`spread`/`spread_pct` (spread captured at execution time, never assumed zero), `liquidity_source` (`orderbook`/`synthetic_candle_volume`/`fallback_reference_price`), `latency_ms`, `executed_at`.
+
+### `demo_positions`
+One row per (account, symbol) — the sole source of truth for asset holdings (ADR-019). `id`, `account_id` (FK), `symbol`, `quantity`, `average_entry_price`, `realized_pnl`, `fees_paid`, `opened_at`, `closed_at`, `updated_at`. Unique on `(account_id, symbol)`.
+
+### `demo_trades`
+Trade-journal entry per closed/reduced position (one per SELL fill that realizes P&L). `id`, `account_id` (FK), `symbol`, `side`, `order_type`, `entry_price`, `exit_price`, `quantity`, `gross_pnl`, `fees`, `slippage`, `net_pnl`, `strategy_id`, `signal_id`, `opened_at`, `closed_at`, `reason` (`position_closed`/`position_reduced`), `market_conditions`/`risk_config`/`execution_details` (json).
+
+### `demo_portfolio_snapshots`
+Equity-curve time series for a demo account, one row per fill. `id`, `account_id` (FK), `time`, `cash_value`, `asset_value`, `portfolio_value`, `unrealized_pnl`, `realized_pnl`, `fees_paid_total`, `total_return`, `return_pct`.
+
+### `backtests`
+One row per backtest run — config + summary results + reproducibility metadata (task spec §"Reproducibility"). `id`, `user_id` (FK), `name` (nullable), `symbol`, `interval`, `exchange`, `base_currency`, `start_time`, `end_time`, `initial_capital`, `final_capital` (nullable), `status` (`running`/`completed`/`no_data`), `config` (json), `dataset_version`, `strategy_version`, `config_version`, `fee_model_version`, `slippage_model_version`, `execution_model_version`, `software_version`, `total_return_pct`/`max_drawdown_pct`/`sharpe_ratio`/`sortino_ratio`/`calmar_ratio`/`win_rate`/`profit_factor` (all nullable — `None` when the sample size is insufficient, never fabricated), `num_trades`, `warnings` (json list), `created_at`, `completed_at`.
+
+### `backtest_trades`
+Same shape as `demo_trades`, scoped by `backtest_id` instead of `account_id` (kept as a separate table rather than one shared `trades` table with a nullable dual-FK, so referential integrity is enforced for both contexts at the DB level).
+
+### `backtest_equity_points`
+Equity-curve time series for a completed backtest. `id`, `backtest_id` (FK), `time`, `portfolio_value`.
+
+### `market_replay_sessions`
+Play/pause/speed-controlled replay session state, persisted so a session survives an application restart mid-replay (task spec §"Recovery"). `id`, `user_id` (FK), `demo_account_id` (FK, nullable), `symbol`, `interval`, `exchange`, `start_time`, `end_time`, `initial_capital`, `speed` (`paused`/`1x`/`2x`/`5x`/`10x`/`50x`/`100x`/`max`), `status` (`paused`/`running`/`completed`), `cursor_index`, `created_at`, `updated_at`.
+
+### `execution_events`
+Append-only execution/audit event log — durable counterpart to the in-process `EventBus` (`backend/app/events/bus.py`), which only lives for the duration of one request. `id`, `time`, `account_id` (FK, nullable), `backtest_id` (FK, nullable), `event_type`, `payload` (json).
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
 ### `candles` (Implemented)
@@ -117,6 +157,15 @@ accounts 1---* positions
 decisions *---1 orders (nullable — a decision may not result in an order)
 strategies 1---* forecasts (via symbol/time correlation, not a hard FK)
 strategies 1---* advisory_opinions
+
+users 1---* demo_accounts 1---1 demo_wallets
+demo_accounts 1---* demo_orders 1---* demo_fills
+demo_accounts 1---* demo_positions
+demo_accounts 1---* demo_trades
+demo_accounts 1---* demo_portfolio_snapshots
+demo_accounts 1---* market_replay_sessions (via demo_account_id)
+users 1---* backtests 1---* backtest_trades
+backtests 1---* backtest_equity_points
 ```
 
 ## 6. Migrations
@@ -132,4 +181,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Verified against sqlite in the test suite; not yet run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies` onward remain undesigned-in-code, per the original target in §3. This document will be updated further as later phases implement the remaining schema.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Both verified against sqlite in the test suite (`0002` upgrade/downgrade/upgrade round-trip also verified manually this session); neither has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3. This document will be updated further as later phases implement the remaining schema.

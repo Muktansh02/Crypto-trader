@@ -21,7 +21,7 @@ from app.db.models import (
     TickerSnapshot,
 )
 from app.db.models import MarketTrade as MarketTradeRow
-from app.domain.market import Candle, Market, OrderBook, Ticker, Trade
+from app.domain.market import Candle, CandleInterval, Market, OrderBook, Ticker, Trade
 
 
 def _insert_on_conflict_do_nothing(
@@ -107,6 +107,46 @@ async def insert_candles(session: AsyncSession, candles: list[Candle]) -> int:
     )
     result = await session.execute(stmt)
     return result.rowcount or 0
+
+
+async def get_candles(
+    session: AsyncSession,
+    *,
+    exchange: str,
+    symbol: str,
+    interval: str,
+    start: dt.datetime,
+    end: dt.datetime,
+) -> list[Candle]:
+    """Read path for stored OHLCV — used by `app/backtesting/` to source
+    historical data for replay/backtesting. Returns canonical `Candle`
+    domain models, ascending by `open_time` (DATABASE.md §4)."""
+    result = await session.execute(
+        select(CandleRow)
+        .where(
+            CandleRow.exchange == exchange,
+            CandleRow.symbol == symbol,
+            CandleRow.interval == interval,
+            CandleRow.time >= start,
+            CandleRow.time < end,
+        )
+        .order_by(CandleRow.time)
+    )
+    rows = result.scalars().all()
+    return [
+        Candle(
+            exchange=row.exchange,
+            symbol=row.symbol,
+            interval=CandleInterval(row.interval),
+            open_time=row.time,
+            open=row.open,
+            high=row.high,
+            low=row.low,
+            close=row.close,
+            volume=row.volume,
+        )
+        for row in rows
+    ]
 
 
 async def insert_ticker_snapshot(session: AsyncSession, ticker: Ticker) -> None:

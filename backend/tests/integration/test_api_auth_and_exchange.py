@@ -130,11 +130,16 @@ def test_connect_with_bad_credentials_is_rejected_and_not_stored(authed_client):
     assert resp.json()["connection"]["authenticated"] is False
 
 
-def test_no_order_placement_endpoints_exist(client):
-    # Precise check: no path segment is "order"/"orders" (order management),
-    # and no mutating (POST/PUT/PATCH) method exists anywhere outside
-    # auth/exchange-connection endpoints. Deliberately excludes "orderbook",
-    # which is public read-only market data, not order management.
+def test_no_live_order_placement_endpoints_exist(client):
+    # Phase 5 legitimately adds *simulated* order-management endpoints under
+    # /api/v1/demo/* (and /api/v1/backtests, /api/v1/replay/*, which drive
+    # the same simulated engine) — see app/execution/demo_engine.py. This
+    # test's job is narrower and still critical: no mutating endpoint may
+    # exist ANYWHERE outside that simulated-only allowlist plus the
+    # pre-existing auth/exchange-connection endpoints. In particular, no
+    # path under /api/v1/exchange/* (the only prefix wired to a real
+    # ExchangeReadOnlyClient/CoinDCXProvider) may accept an order. See also
+    # tests/security/test_no_live_execution.py for the engine-level proof.
     openapi = client.get("/openapi.json").json()
     paths = openapi["paths"]
     mutating_methods = {"post", "put", "patch"}
@@ -144,13 +149,25 @@ def test_no_order_placement_endpoints_exist(client):
         "/api/v1/exchange/connect",
         "/api/v1/exchange/verify",
     }
+    simulated_only_prefixes = ("/api/v1/demo/", "/api/v1/backtests", "/api/v1/replay/")
+
     for path, methods in paths.items():
-        segments = {seg.lower() for seg in path.split("/")}
-        assert (
-            "order" not in segments and "orders" not in segments
-        ), f"unexpected order-management endpoint: {path}"
+        if (
+            path.startswith("/api/v1/exchange/")
+            or path.startswith("/api/v1/market/")
+            or path.startswith("/api/v1/account/")
+        ):
+            segments = {seg.lower() for seg in path.split("/")}
+            assert (
+                "order" not in segments and "orders" not in segments
+            ), f"unexpected order-management endpoint on the live exchange surface: {path}"
+
         for method in methods:
-            if method.lower() in mutating_methods:
-                assert (
-                    path in allowed_mutating_paths
-                ), f"unexpected mutating endpoint: {method.upper()} {path}"
+            if method.lower() not in mutating_methods:
+                continue
+            if path in allowed_mutating_paths:
+                continue
+            assert path.startswith(simulated_only_prefixes), (
+                f"unexpected mutating endpoint outside the simulated-only surface: "
+                f"{method.upper()} {path}"
+            )

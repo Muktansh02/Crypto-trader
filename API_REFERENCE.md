@@ -1,6 +1,6 @@
 # API_REFERENCE.md — API Reference
 
-Status: **Auth (minimal), Exchange Connection, Account, Market Data, and Health endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
+Status: **Auth (minimal), Exchange Connection, Account, Market Data, Health, Demo Trading, Backtesting, and Market Replay endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
 
 Interactive OpenAPI docs are served by FastAPI at `/api/docs` when the backend is running.
 
@@ -79,7 +79,7 @@ No endpoint places, cancels, or modifies an order, or moves funds — see `ARCHI
 | GET | `/api/v1/risk/kill-switch` | Current kill-switch state | viewer |
 | POST | `/api/v1/risk/kill-switch` | Trip/reset the manual kill switch | admin |
 
-## 7. Orders & Execution (Planned — Phase 6, extended Phase 12)
+## 7. Orders & Execution — generic/Live (Planned — Phase 6, extended Phase 12)
 
 | Method | Path | Description | Min Role |
 |---|---|---|---|
@@ -88,15 +88,51 @@ No endpoint places, cancels, or modifies an order, or moves funds — see `ARCHI
 | POST | `/api/v1/orders/{id}/cancel` | Cancel an open order | trader |
 | WS | `orders.updates.{account_id}` | Live order/fill status stream | viewer |
 
-Note: there is intentionally no generic "place order" endpoint — orders only originate from an approved `TradeDecision` inside the platform (`ARCHITECTURE.md` §9, §11). Manual/discretionary order placement, if ever supported, is a distinct, explicitly risk-gated future capability and would be documented separately, not layered onto this endpoint set silently.
+Note: there is intentionally no generic "place order" endpoint — orders only originate from an approved `TradeDecision` inside the platform (`ARCHITECTURE.md` §9, §11). Manual/discretionary order placement against a *real* exchange, if ever supported, is a distinct, explicitly risk-gated future capability and would be documented separately, not layered onto this endpoint set silently. This section is unrelated to §7a below, which is fully simulated.
 
-## 8. Backtesting (Planned — Phase 7)
+## 7a. Demo Trading (Implemented — see `DECISIONS.md` ADR-015/ADR-019 for repo-phase mapping)
 
-| Method | Path | Description | Min Role |
-|---|---|---|---|
-| POST | `/api/v1/backtests` | Start a backtest run (strategy_id, symbol, date range, config) | trader |
-| GET | `/api/v1/backtests/{id}` | Backtest run status | viewer |
-| GET | `/api/v1/backtests/{id}/results` | Full results (trades, equity curve, metrics) | viewer |
+All endpoints require auth. Every value returned is computed server-side (`app/services/demo_account_service.py`) from the ledger/position/order state in the database — no endpoint accepts a client-supplied balance, price, or P&L (task spec §"Frontend API Safety"). Nothing in this router prefix, or anywhere in the codebase, can place a real CoinDCX order — see `SECURITY.md` and `tests/security/test_no_live_execution.py`.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/demo/accounts` | Create a demo account (name, base_currency, initial_capital, risk limits, fee/slippage/latency config) |
+| GET | `/api/v1/demo/accounts` | List the current user's demo accounts |
+| GET | `/api/v1/demo/accounts/{account_id}` | Get one demo account's configuration |
+| POST | `/api/v1/demo/accounts/{account_id}/reset` | Wipe orders/fills/positions/trade journal, restore wallet to `initial_capital` |
+| GET | `/api/v1/demo/accounts/{account_id}/portfolio` | Authoritative wallet snapshot: cash/asset/portfolio value, unrealized/realized P&L, fees, return % |
+| GET | `/api/v1/demo/accounts/{account_id}/positions?open_only=` | List positions (default open-only) |
+| POST | `/api/v1/demo/accounts/{account_id}/positions/{symbol}/close` | Manual full-close (submits a MARKET sell for the entire held quantity) |
+| GET | `/api/v1/demo/accounts/{account_id}/orders?symbol=` | List orders |
+| POST | `/api/v1/demo/accounts/{account_id}/orders` | Place a manual demo order (`market`/`limit`/`stop_loss`/`take_profit`/`stop_limit`/`trailing_stop`) — simulated fill against live CoinDCX market data (order book if available, else ticker-based fallback) |
+| POST | `/api/v1/demo/accounts/{account_id}/orders/{order_id}/cancel` | Cancel an open/partially-filled order; releases its cash/asset reservation |
+| POST | `/api/v1/demo/accounts/{account_id}/orders/evaluate?symbol=` | Re-check open conditional/limit orders for `symbol` against the latest market data (triggers stop-loss/take-profit/trailing-stop, retries partial fills) — no background scheduler exists yet, so this is polled explicitly |
+| GET | `/api/v1/demo/accounts/{account_id}/trades?limit=` | Trade journal (closed round-trip/partial-close trades, with gross/net P&L, fees, slippage) |
+
+## 7b. Market Replay (Implemented)
+
+A replay session is bound to an existing demo account — fills apply to that account's real ledger/positions/orders via the same path a live manual order uses. This is a request/response REST API, not a persistent connection; "speed" governs how many bars one `advance()` call processes (stored on the session for UI reference) rather than a server-side sleep loop.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/replay/sessions` | Create a session (demo_account_id, symbol, interval, start, end, exchange) |
+| GET | `/api/v1/replay/sessions` | List the current user's replay sessions |
+| GET | `/api/v1/replay/sessions/{id}` | Get one session's state (status, cursor_index, speed) |
+| POST | `/api/v1/replay/sessions/{id}/speed` | Set speed (`paused`/`1x`/`2x`/`5x`/`10x`/`50x`/`100x`/`max`) |
+| POST | `/api/v1/replay/sessions/{id}/pause` | Pause |
+| POST | `/api/v1/replay/sessions/{id}/advance` | Advance `bars` bars (defaults to a count derived from the session's speed); evaluates every open order for the symbol against each bar, returns `{status, cursor_index, progress_pct, bars_processed, fills, trades}` |
+
+## 8. Backtesting (Implemented)
+
+Replays stored historical candles (`GET /market/candles`'s underlying table) through the identical `DemoExecutionEngine` used for live Demo Trading — see `ARCHITECTURE.md` §12. No Strategy Engine exists yet, so a backtest run today has no automated `on_bar` order-placement hook; it validates the execution/portfolio/metrics machinery against real historical data.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/backtests` | Run a backtest synchronously (symbol, interval, start, end, initial_capital, exchange, risk limits) — returns the completed result immediately, including metrics |
+| GET | `/api/v1/backtests` | List the current user's backtests |
+| GET | `/api/v1/backtests/{id}` | Full result: config, summary metrics, trade list, equity curve. Any metric requiring more sample size than available is `null`, never fabricated (see the run's `warnings`) |
+
+`final_capital`, `total_return_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `calmar_ratio`, `win_rate`, `profit_factor` are all nullable — `app/backtesting/metrics.py` labels a metric unavailable rather than guessing when the sample size is insufficient (e.g. no losing trades yet for `profit_factor`, fewer than 2 equity-curve periods for `sharpe_ratio`).
 
 ## 9. Forward Testing (Planned — Phase 11)
 

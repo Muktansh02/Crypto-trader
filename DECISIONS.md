@@ -6,6 +6,41 @@ Format per entry: **Context → Decision → Consequences → Status**.
 
 ---
 
+## ADR-019: Asset holdings live only in `Position`/`demo_positions` — no separate balances table
+
+- **Context:** The task spec's DB entity list names both `DemoWallet` and `DemoAsset` as separate concepts. For a spot-only platform, "how much BTC does this account hold" is exactly what a `Position.quantity` already represents — a second `demo_asset_balances` table would just be the same number stored twice, with the two guaranteed to drift the first time one write path is updated and the other forgotten.
+- **Decision:** `DemoWallet`/`demo_wallets` holds base-currency cash only (`available_balance`, `locked_balance`, running `realized_pnl_total`/`fees_paid_total`). Asset quantities are read exclusively from `Position`/`demo_positions`. The API's "positions" endpoint is the asset-balances view.
+- **Consequences:** One fewer table, one fewer place to keep in sync, and it is structurally impossible for a position and its "balance" to disagree. If margin/short support is added later (explicitly out of scope — spot-only per task spec), this will need revisiting since a short position's "balance" semantics differ from spot holdings.
+- **Status:** Accepted.
+
+## ADR-018: Order-quantity reservation model (prevents double-spend across concurrent open orders)
+
+- **Context:** Task spec §"Concurrency": "Two orders cannot incorrectly spend the same balance." An OPEN limit/stop/take-profit/trailing-stop order that hasn't filled yet still represents committed intent — if its cash (buy side) or asset quantity (sell side) isn't reserved, a second order placed before the first fills could spend the same funds twice.
+- **Decision:** `DemoExecutionEngine` reserves the full remaining quantity's cash (buy side, valued at the order's limit/stop price or a live reference price) or asset quantity (sell side, exact units — no valuation ambiguity) the moment an order transitions to OPEN (`VirtualLedger.lock_cash`/`lock_asset`), and releases exactly the reserved-per-unit amount as each fill consumes it (`_release_reservation`), or the full remainder on cancel/expire. `locked_asset_quantities` is *not* persisted as its own column — it's reconstructed on load by summing `requested_quantity - filled_quantity` across that account's currently OPEN/PARTIALLY_FILLED SELL orders (`app/db/demo_repository.py::_locked_asset_quantities`), so it can never drift from the orders that created it.
+- **Consequences:** `VirtualLedger.available_balance` is always the true spendable amount, not `portfolio cash minus nothing`. A buy limit order reserved at its limit price and filled at a better (lower) price correctly nets the price-improvement back to available balance (unlock reserved-at-limit, then debit actual). Cost: every order placement/fill/cancel touches the ledger's lock/unlock methods, which must be called in the right order (unlock before debit) — covered by `tests/unit/test_demo_engine.py`'s reservation-specific assertions.
+- **Status:** Accepted.
+
+## ADR-017: Synthetic order-book liquidity from candle volume (backtest/replay fallback)
+
+- **Context:** Task spec §"Market Order Simulation": "Where sufficient order-book data exists, simulate execution against the order book. If order-book data is unavailable, use a documented fallback model." Only OHLCV is stored historically (`DATABASE.md` §4 — `order_book_snapshots` only retains 30 days of *sampled* current-state snapshots, never a full historical L2 order book), so backtesting/replay has no real depth data to walk.
+- **Decision:** `app/execution/market_simulator.py::synthetic_levels_from_candle` derives liquidity from a candle's `volume`: a configurable `participation_rate` (default 10%) of the bar's volume is assumed tradeable, spread evenly across `num_tiers` (default 5) price levels dispersed between the bar's close and its high (buys) or low (sells). This is explicitly labeled a documented approximation, not a claim about real historical depth.
+- **Consequences:** Backtests get realistic partial-fill/price-impact behavior instead of "infinite liquidity at the last price," without pretending to reconstruct data that was never recorded. Both `participation_rate` and `num_tiers` are configurable per replay/backtest so results can be sensitivity-tested. A future phase with access to real historical L2 data (if CoinDCX ever exposes it) can swap this fallback for a real `OrderBookLiquiditySource` without changing any caller.
+- **Status:** Accepted.
+
+## ADR-016: Placeholder fee schedule, not an assumed CoinDCX rate
+
+- **Context:** Task spec §"Fees": "The exact CoinDCX fee schedule should be configurable and documented rather than assumed." CoinDCX's documentation site remains unreachable in this session's network environment (same constraint as ADR-009), and re-attempting a live fee-schedule fetch was out of scope for a phase about simulation *architecture*.
+- **Decision:** `app/execution/fees.py::DEFAULT_PLACEHOLDER_FEE_RATE` is a generic 0.10%/0.10% maker/taker spot rate, explicitly documented in the module docstring as a placeholder, not CoinDCX's actual published schedule. `FeeSchedule` supports overrides per exchange/market/account/strategy so a real rate can be substituted without code changes once verified.
+- **Consequences:** Demo P&L numbers are directionally realistic but must not be quoted as "what you'd actually pay on CoinDCX" until an operator verifies and configures the real schedule. Tracked here rather than silently assumed, per the project's "document every assumption" rule for this phase.
+- **Status:** Accepted (interim, pending live CoinDCX fee-schedule verification).
+
+## ADR-015: External task numbering vs. this repo's `ROADMAP.md` numbering — this phase
+
+- **Context:** The task that produced this phase's work was labeled "Phase 5: Demo Trading Engine + Market Replay + Backtesting Foundation" by the external task spec issuing it. This repo's own `ROADMAP.md` numbers Phase 5 as the **Risk Engine** and Phase 6 as **Execution Engine & Demo Trading** (Phase 7 is Backtesting) — the same external-vs-repo numbering mismatch already documented in ADR-011 for the prior session (there, external "Phase 4" mapped onto repo Phases 2+3).
+- **Decision:** This session's work implements repo `ROADMAP.md` Phase 6 (Execution Engine & Demo Trading) and Phase 7 (Backtesting Foundation) in full, plus *only the integration-boundary interfaces* for repo Phase 4 (Strategy Engine — `app/strategies/interface.py`) and repo Phase 5 (Risk Engine — `app/risk/interface.py`, `BasicDemoRiskGate`), exactly matching the external spec's own explicit instruction not to build a full strategy or risk engine yet ("Create the infrastructure that future strategies will plug into" / "Only create the integration boundary"). `BasicDemoRiskGate` enforces only account-level configured limits (max position size, max open positions, available balance) — it is **not** `RISK_ENGINE.md`'s mandatory multi-mode Risk Engine (position-sizing formulas, exposure caps, drawdown circuit breakers, kill switch), which remains repo Phase 5, unstarted.
+- **Consequences:** `ROADMAP.md`/`TASKS.md` are updated to mark repo Phase 6 and Phase 7 complete, with repo Phase 4 and Phase 5 still explicitly pending (only their integration boundaries exist). A future session implementing the real Risk Engine (repo Phase 5) should replace `BasicDemoRiskGate` — or add it as one more input alongside a proper `RiskEngine` — without changing `DemoExecutionEngine`'s `RiskGate` protocol contract.
+- **Status:** Accepted.
+
 ## ADR-014: Frontend pinned to Next.js 14.2.35 (latest patched 14.x), not Next 16
 
 - **Context:** During Phase 4 frontend scaffolding, `npm audit` flagged that Next.js 14.2.15 (the initially-pinned version) has known CVEs, fixed only in Next.js 16.x. Next 16 requires React 19 and carries App Router / Server Actions behavioral changes that could not be safely verified against this small Phase 4 UI within the scope of this session.
