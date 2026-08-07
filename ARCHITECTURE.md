@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
 
-Status: **Planning phase — no application code written yet.**
+Status: **Core domain & database layer implemented** (`backend/app/db`, `backend/app/repositories`, `backend/app/domain/schemas`, `backend/alembic`) — see `DATABASE.md` for the full schema. No exchange integration, trading logic, or AI advisory code exists yet (still planning-stage, §5/§8/§9 below describe the target design).
 This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
 
 ---
@@ -124,7 +124,7 @@ An `ExchangeAdapterFactory` resolves the active adapter(s) from configuration at
 
 - **Ingestion:** Live ticks/orderbook via CoinDCX WebSocket; historical OHLCV backfill via REST, on a schedule and on-demand for backtesting.
 - **Normalization:** All incoming data converted to the shared `Candle`/`Ticker`/`Trade` domain models before persistence — currency pairs, timestamps (UTC, epoch ms), and precision are normalized at the adapter boundary.
-- **Storage:** TimescaleDB hypertables for OHLCV and tick data (efficient time-range queries, retention policies, continuous aggregates for multi-timeframe candles). Redis for hot/last-value caching (current ticker, orderbook snapshot).
+- **Storage:** TimescaleDB hypertables for OHLCV and tick data (efficient time-range queries, retention policies, continuous aggregates for multi-timeframe candles). Redis for hot/last-value caching (current ticker, orderbook snapshot). **Interim (ADR-011):** the TimescaleDB extension is not yet provisioned; `candles`/`order_book_snapshots` are implemented today as native PostgreSQL RANGE-partitioned tables (see `DATABASE.md` §4), which upgrade to real hypertables without an application code change once the extension is available.
 - **Consistency:** A single "market data service" owns writes; all other services read via repository interfaces, never touching exchange APIs directly for data already ingested.
 
 ## 7. Strategy Engine

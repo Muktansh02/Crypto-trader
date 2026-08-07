@@ -25,12 +25,13 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture.**
+**Phase: Core Domain & Database — implemented.** (Note on numbering: the instruction that produced this work labeled it "Phase 2," but it does not match `ROADMAP.md`'s own Phase 2 — "Exchange Integration Layer." What was actually built is a superset of `ROADMAP.md` Phase 1's "base DB schema" item, expanded to the platform's full 35-entity domain model. See `PROJECT_CONTEXT.md` for the full explanation — do not assume "Phase 2" here means `ROADMAP.md` Phase 2.)
 
-No application code exists yet. This session's deliverable is the complete documentation and architecture set listed below. Implementation has not started.
+The complete business domain (35 entities across identity, exchange accounts, wallets, portfolio, market data, trading, strategy, risk, AI/forecasting, sessions/logs/audit, system config, analytics, journal, watchlists) is modeled, persisted, and tested. No exchange integration, trading logic, or AI advisory logic exists yet — those remain future phases per `ROADMAP.md`.
 
 ### Completed Phases
-- [x] Phase 0: Project planning, architecture design, and full documentation suite (this session).
+- [x] Phase 0: Project planning, architecture design, and full documentation suite.
+- [x] Core Domain & Database: SQLAlchemy models, Alembic migrations, repository layer, DB service layer (pooling/transactions/retry), Pydantic domain schemas, 65 passing tests. See `DATABASE.md` for full detail.
 
 ### Pending Phases
 See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
@@ -80,37 +81,38 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 6. Folder Structure
 
-Target structure for Phase 1 onward (not yet created):
+Target structure for Phase 1 onward. `backend/app/{core,db,repositories,domain}` and `backend/tests` (marked ✅) are created and populated as of the Core Domain & Database work; everything else is still a target, not yet created:
 
 ```
 crypto-trader/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                  # FastAPI routers (v1, versioned)
-│   │   ├── core/                 # config, security, logging, startup
-│   │   ├── domain/                # entities, value objects, pure business rules
-│   │   ├── services/               # use-case orchestration
-│   │   ├── repositories/           # persistence, hides SQLAlchemy
-│   │   ├── exchanges/               # IExchangeAdapter + per-exchange implementations
+│   │   ├── api/                  # FastAPI routers (v1, versioned) — not yet created
+│   │   ├── core/                 # ✅ config.py, security.py, logging.py
+│   │   ├── domain/                # ✅ schemas/ (Pydantic Create/Read pairs, 35 entities)
+│   │   ├── services/               # use-case orchestration — not yet created
+│   │   ├── repositories/           # ✅ BaseRepository[T] + typed repos, one module per entity group
+│   │   ├── exchanges/               # IExchangeAdapter + per-exchange implementations — not yet created
 │   │   │   ├── base.py
 │   │   │   └── coindcx/
-│   │   ├── strategies/              # IStrategy implementations + indicator library
-│   │   ├── forecasting/             # model inference service, model registry client
-│   │   ├── ai_advisory/             # Claude integration (advisory only)
-│   │   ├── decision_pipeline/       # signal aggregator, TradeDecision
-│   │   ├── risk/                    # risk engine
-│   │   ├── execution/               # OMS, simulated + live execution adapters
-│   │   ├── portfolio/               # positions, PnL, reconciliation
-│   │   ├── backtesting/             # backtest runner
-│   │   ├── forward_testing/         # forward-test runner
-│   │   ├── analytics/               # performance metrics
-│   │   ├── notifications/           # alerting
-│   │   ├── db/                      # SQLAlchemy models, Alembic migrations
-│   │   └── main.py
+│   │   ├── strategies/              # IStrategy implementations + indicator library — not yet created
+│   │   ├── forecasting/             # model inference service, model registry client — not yet created
+│   │   ├── ai_advisory/             # Claude integration (advisory only) — not yet created
+│   │   ├── decision_pipeline/       # signal aggregator, TradeDecision — not yet created
+│   │   ├── risk/                    # risk engine (logic; schema already exists in db/models/risk.py) — not yet created
+│   │   ├── execution/               # OMS, simulated + live execution adapters — not yet created
+│   │   ├── portfolio/               # positions, PnL, reconciliation (logic; schema exists) — not yet created
+│   │   ├── backtesting/             # backtest runner (logic; schema exists as test_runs) — not yet created
+│   │   ├── forward_testing/         # forward-test runner — not yet created
+│   │   ├── analytics/               # performance metrics (logic; schema exists) — not yet created
+│   │   ├── notifications/           # alerting (logic; schema exists) — not yet created
+│   │   ├── db/                      # ✅ models/ (18 modules, 35 tables), session.py (engine/pool/transactions/retry)
+│   │   └── main.py                  # not yet created — no FastAPI app exists yet
+│   ├── alembic/                     # ✅ 3 migrations: initial schema, partitions, RBAC seed
 │   └── tests/
-│       ├── unit/
-│       ├── integration/
-│       └── fixtures/
+│       ├── unit/                    # ✅ schema validation tests
+│       ├── integration/             # ✅ migrations, repositories, relationships tests
+│       └── fixtures/                # ✅ factories.py
 ├── frontend/
 │   ├── src/
 │   └── tests/
@@ -160,11 +162,13 @@ Decisions still open (to be resolved before the relevant phase starts): backgrou
 
 ## 9. Known Issues
 
-None yet — no code exists. This section will track real defects once implementation begins. Do not leave it empty out of laziness once there is something to record.
+- **Resolved during Core Domain & Database build:** SQLAlchemy's default `Enum` column type stores the Python enum member's *name* (`'DEMO'`), not its `.value` (`'demo'`). This silently broke every `server_default=text(f"'{Enum.X.value}'")` and any plain string comparison against a column value — caught by a failed `alembic upgrade head` during the initial migration, not by review. Fixed centrally via `values_callable` in `Base.type_annotation_map` (`backend/app/db/models/base.py`), with a regression test (`test_native_enum_types_use_lowercase_values`). If you add a new native-enum column and it starts rejecting lowercase values, check that its Python enum class is a `str, enum.Enum` subclass whose `.value`s are what you expect to see in the database — this class of bug is exactly what regressed once already.
+- **Open (tracked, not a defect):** TimescaleDB is not provisioned in the current environment; `candles`/`order_book_snapshots` use native PostgreSQL partitioning as an interim (ADR-011, `DATABASE.md` §4/§1). No application code depends on this changing, but Phase 3 (continuous aggregates, retention policies) does.
+- **Open (tracked, not a defect):** No FastAPI application (`app/main.py`, `app/api/`) exists yet — the database layer has no HTTP surface. This is expected; `ROADMAP.md` Phase 1/2 cover that.
 
 ## 10. Current TODO List
 
-See `TASKS.md` for the authoritative, granular list. Immediate next step after this planning session: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation.
+See `TASKS.md` for the authoritative, granular list. The Core Domain & Database work (schema, models, migrations, repositories, tests) is complete — see `DATABASE.md`. Immediate next steps, only when explicitly instructed to start implementation: the remaining `ROADMAP.md` Phase 1 items not covered by this work (FastAPI app scaffolding, CI/CD skeleton, JWT auth, `pydantic-settings`-driven app startup beyond DB config), then Phase 2 — Exchange Integration Layer.
 
 ## 11. How Future Claude Sessions Should Work
 

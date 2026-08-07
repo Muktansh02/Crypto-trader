@@ -6,6 +6,42 @@ Format per entry: **Context → Decision → Consequences → Status**.
 
 ---
 
+## ADR-013: Two representations for enumerated columns — native ENUM vs. indexed varchar
+
+- **Context:** The domain has ~14 architecturally-fixed enumerations (`trading_mode`, `order_status`, …) and several operationally-open sets (`exchange_name`, `risk_rules.rule_type`, `market_alerts.condition_type`, `candles.interval`) that the architecture explicitly expects to grow (multi-exchange support per ADR-005, new risk rules as the Risk Engine matures).
+- **Decision:** Fixed sets use native PostgreSQL `ENUM` columns (DB-level validation, compact storage). Operationally extensible sets use plain indexed `varchar` with an application/DB `CHECK` where a small fixed vocabulary still applies (e.g. `risk_rules.action`). A native enum's Postgres type name is derived once, centrally, from the Python `enum.Enum` class name (`app/db/models/base.py::_pg_enum_name`).
+- **Consequences:** Adding a new exchange, risk rule type, or alert condition is a data change, not a migration — matching ADR-005's "adding an exchange must be additive" requirement. Adding a new *fixed* enum value (e.g. a new `OrderStatus`) is intentionally still a migration (`ALTER TYPE ... ADD VALUE`), because that kind of change is architecturally significant enough to warrant review.
+- **Bug caught during implementation:** SQLAlchemy's default `Enum` column stores the Python member's *name* (`'DEMO'`), not its `.value` (`'demo'`) — this silently broke every `server_default` and plain string comparison in the codebase before being caught by a failed migration during Phase 2's build. Fixed once, centrally, via `values_callable` in `Base.type_annotation_map` rather than per-column, with a regression test (`test_native_enum_types_use_lowercase_values`) guarding against recurrence.
+- **Status:** Accepted.
+
+## ADR-012: `strategy_parameters` is normalized, not a single `jsonb` config blob
+
+- **Context:** `DATABASE.md`'s original Phase-0 draft proposed `strategy_configs.parameters` as one `jsonb` blob per version. Individual parameters (e.g. `rsi_period`) are frequently the unit of change, comparison, and query ("show me every strategy using a 14-period RSI") once tuning/backtesting workflows exist.
+- **Decision:** `strategy_parameters` has one row per `(strategy_id, version, param_key)`, with `param_value` as `jsonb` only for the value itself (so a parameter can still hold a list/object when it needs to), plus `param_type` for lightweight type tracking and `is_active` to mark the live version's rows.
+- **Consequences:** Individual parameters are indexable and queryable without JSON-path expressions; per-parameter change history survives across versions. Slightly more rows than a blob-per-version design, which is an acceptable tradeoff at expected strategy-parameter cardinality (tens of parameters per strategy, not thousands).
+- **Status:** Accepted. Supersedes the `strategy_configs.parameters jsonb` sketch in the Phase-0 `DATABASE.md` draft.
+
+## ADR-011: Native PostgreSQL partitioning as a TimescaleDB stand-in
+
+- **Context:** ADR-006 named PostgreSQL + TimescaleDB for time-series storage (`candles`, `ticks`/`order_book_snapshots`). The TimescaleDB extension is not installed in the environment this phase was built in (self-hosted PostgreSQL 16 without it), and provisioning it is an infrastructure task outside this phase's scope (no CoinDCX integration, no trading logic — Phase 2 is schema/persistence only).
+- **Decision:** Implement `candles`/`order_book_snapshots` as native PostgreSQL declarative `RANGE` partitioning on `time` (monthly partitions + a `DEFAULT` catch-all), rather than blocking the schema on TimescaleDB availability or falling back to an unpartitioned table.
+- **Consequences:** Same query-pruning and retention-drop (`DROP TABLE partition` instead of a row-by-row `DELETE`) benefits as a hypertable, with two costs: partitions are provisioned explicitly (a migration today; an operational job is a tracked Phase 3 task) rather than automatically, and continuous aggregates (multi-timeframe candle rollups, `ARCHITECTURE.md` §6) are not available until the extension is added. All reads/writes go through `CandleRepository`/`OrderBookSnapshotRepository`, never raw partition names, so converting to a real hypertable later (`SELECT create_hypertable(..., migrate_data => true)`) requires no application code change.
+- **Status:** Accepted, interim. Revisit once TimescaleDB is provisioned (tracked in `PROJECT_CONTEXT.md` blockers).
+
+## ADR-010: `wallets` and `test_runs` unify Demo/Live and Backtest/Forward-Test into one physical table each
+
+- **Context:** The Phase 2 task brief listed "Demo Wallet" / "Live Wallet" and "Backtests" / "Forward Tests" as four separate entities. Both pairs are structurally identical (same columns) and differ only by a mode/type discriminator — and ADR-002 already established that Backtest/Forward-Test/Live share one execution pipeline, differing only in the execution adapter.
+- **Decision:** `wallets` has a `wallet_type` column (`demo`/`live`) instead of two tables; `test_runs` has a `run_type` column (`backtest`/`forward_test`) instead of two tables.
+- **Consequences:** Avoids duplicated schema that would drift over time (a column added to "Demo Wallet" but forgotten on "Live Wallet"), and matches the platform's existing "one pipeline, different target" philosophy (ADR-002) rather than contradicting it. A query across both types (e.g. "total balance across demo and live") is a single `GROUP BY wallet_type`, not a `UNION`. The conceptual entities the task brief named are preserved as *values*, not tables — documented explicitly here and in `DATABASE.md` §3 so a future reader doesn't "fix" this into two tables and reintroduce the drift risk.
+- **Status:** Accepted.
+
+## ADR-009: Backtests and Forward Tests share `test_runs`
+
+- **Context:** See ADR-010 above — this entry exists separately because the *reasoning* (shared pipeline per ADR-002) is architectural, while ADR-010 documents the *schema* decision covering both `wallets` and `test_runs` together.
+- **Decision:** One table, `run_type` discriminator (`backtest`/`forward_test`), `status` lifecycle (`queued → running → completed`/`failed`/`cancelled`), and a `data_start_at`/`data_end_at` window that's required for backtests (enforced in `TestRunCreate`, not a DB `CHECK`, since a forward-test legitimately has neither) but optional in the type.
+- **Consequences:** `PerformanceMetric` rows attach to either a `TradingSession` (live) or a `TestRun` (backtest/forward-test) via an exclusive-or FK pair (`CHECK num_nonnulls(...) = 1`), so the exact same metric-computation code path serves all three modes — directly realizing `ARCHITECTURE.md` §15's "apples-to-apples comparable" requirement at the schema level, not just in application code.
+- **Status:** Accepted.
+
 ## ADR-008: Frontend framework — React + Next.js + TypeScript
 
 - **Context:** Need a dashboard covering trading blotters, portfolio views, strategy config, backtest UI, and real-time updates. Team familiarity and ecosystem maturity for charting/real-time UI matter.
@@ -73,3 +109,4 @@ Format per entry: **Context → Decision → Consequences → Status**.
 | Exact signal-aggregation weighting formula | Phase 10 | Needs a dedicated design spike with worked examples before implementation; must be config-driven, not hardcoded. |
 | Frontend state-management library | Phase 14 | Candidates: React Query (server state) + Zustand (client state) vs. Redux Toolkit. Leaning React Query + Zustand for simplicity given mostly server-driven state. |
 | Production container orchestration target | Phase 18 | Kubernetes vs. a managed container platform (e.g., ECS/Fargate, Cloud Run). Depends on team ops expertise and budget at that time; deferred deliberately. |
+| TimescaleDB provisioning | Phase 3 (Market Data & Storage) | Not installed in the Phase 2 build environment; `candles`/`order_book_snapshots` use native PostgreSQL partitioning as an interim (ADR-011). Needs to be resolved before Phase 3 implements continuous aggregates and retention policies, which assume the extension. |

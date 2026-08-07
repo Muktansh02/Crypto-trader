@@ -25,24 +25,37 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Phase 1 — Foundations (not started)
+## Core Domain & Database (completed — see note below)
 
-- [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
-- [ ] Initialize backend Python project (dependency management, `pyproject.toml`)
+This block of work was completed under an instruction labeled "Phase 2," which does not match `ROADMAP.md`'s own numbering — see `PROJECT_CONTEXT.md` "A note on phase numbering." It covers the database item from Phase 1 below (now checked off) plus the full 35-entity domain model, well beyond that item's original `users`/`accounts`/`roles` scope.
+
+- [x] Design complete domain model (35 entities, all relationships, keys, indexes, constraints) — see `DATABASE.md` §3/§5/§6
+- [x] Initialize backend Python project (`backend/pyproject.toml`, Poetry)
+- [x] Configure `pydantic-settings`-based config loading + `.env.example`
+- [x] Set up structured logging (`structlog`)
+- [x] Set up Alembic migrations tooling (async template)
+- [x] Create full DB schema: all 35 tables (supersedes the original `users`/`accounts`/`roles`-only scope below)
+- [x] Implement RBAC scaffolding (`admin`/`trader`/`viewer` roles, seeded via migration) — schema only, no auth issuance yet
+- [x] Implement SQLAlchemy models (18 modules, `backend/app/db/models/`)
+- [x] Implement repository layer (`BaseRepository[T]` + typed subclasses, `backend/app/repositories/`)
+- [x] Implement DB service layer: connection pooling, transactions, retry mechanism (`backend/app/db/session.py`)
+- [x] Implement Pydantic domain schemas (validation/serialization/type safety, `backend/app/domain/schemas/`)
+- [x] Implement credential encryption (`CredentialCipher`, Fernet) and password hashing (Argon2)
+- [x] Partition `candles`/`order_book_snapshots` by time (native PostgreSQL RANGE partitioning — TimescaleDB not yet provisioned, see ADR-011)
+- [x] Write database/migration/repository/validation tests (65 tests, `backend/tests/`)
+- [x] Update `DATABASE.md` with full implemented schema, ER diagram, and rationale
+- [x] Update `ARCHITECTURE.md`, `CLAUDE.md`, `PROJECT_CONTEXT.md`, `DECISIONS.md` (5 new ADRs), `CHANGELOG.md`
+
+## Phase 1 — Foundations (remaining items — not started)
+
+- [ ] Scaffold `frontend/` folder structure per `CLAUDE.md` §6 (`backend/` already scaffolded above)
 - [ ] Initialize frontend TypeScript/Next.js project
 - [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
-- [ ] Configure `pydantic-settings`-based config loading + `.env.example`
-- [ ] Set up structured logging (`structlog` or equivalent)
-- [ ] Set up Alembic migrations tooling
-- [ ] Create base DB schema: `users`, `accounts`, `roles`
-- [ ] Implement JWT auth (issuance, refresh, password hashing)
-- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
+- [ ] Implement JWT auth (issuance, refresh) — password hashing already implemented (`app/core/security.py`)
 - [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
-- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
+- [ ] Add pre-commit hooks (`ruff` already configured as lint+format; add `eslint`/`prettier` once frontend exists)
 - [ ] Write foundational unit/integration tests for auth
 - [ ] Update `API_REFERENCE.md` with implemented auth endpoints
-- [ ] Update `DATABASE.md` with implemented schema
-- [ ] Update `CHANGELOG.md`
 
 ## Phase 2 — Exchange Integration Layer (not started)
 

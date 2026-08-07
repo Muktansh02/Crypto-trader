@@ -1,0 +1,56 @@
+[project]
+name = "crypto-trader-backend"
+version = "0.2.0"
+description = "AI Algorithmic Crypto Trading Platform — backend (core domain & database layer, Phase 2)"
+authors = [{ name = "Crypto Trader Project" }]
+requires-python = ">=3.11,<3.13"
+readme = "../README.md"
+license = { text = "Proprietary" }
+
+dependencies = [
+    "sqlalchemy[asyncio]>=2.0.30,<3.0",
+    "asyncpg>=0.29,<1.0",
+    "alembic>=1.13,<2.0",
+    "pydantic[email] (>=2.13.4,<3.0.0)",
+    "pydantic-settings>=2.3,<3.0",
+    "cryptography>=42.0,<43.0",
+    "passlib[argon2]>=1.7.4,<2.0",
+    "tenacity>=8.3,<9.0",
+    "structlog>=24.1,<25.0",
+    "greenlet>=3.0,<4.0",
+]
+
+[tool.poetry]
+packages = [{ include = "app" }]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.2,<9.0"
+pytest-asyncio = ">=0.23,<1.0"
+psycopg2-binary = ">=2.9,<3.0"
+ruff = ">=0.5,<1.0"
+mypy = ">=1.10,<2.0"
+
+[build-system]
+requires = ["poetry-core>=1.9.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "unit: fast, no database required",
+    "integration: requires a running PostgreSQL test database",
+]
+# `TestRunType`/`TestRunCreate` are domain names (Backtests/Forward Tests),
+# not pytest test classes — pytest's collector flags them by naming
+# convention alone; this is a false positive, not a real warning to chase.
+filterwarnings = ["ignore::pytest.PytestCollectionWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = []
