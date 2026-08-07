@@ -4,6 +4,16 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Changed — 2026-08-07 (Branch consolidation)
+
+Discovered that every phase since Phase 0 had been built on its own independent branch (forked from the Phase 0 docs commit, never merged into another) rather than the linear, integrated history this file's own narrative assumed — see `DECISIONS.md` ADR-020. Consolidated six branches onto one trunk before starting the Phase 8/"Phase 7" forecasting work:
+
+- **Trunk**: `phase-5-demo-trading-engine` (already includes `phase-4-coindcx-integration`).
+- **+ `phase-1-project-scaffold`**: CI/CD (`.github/workflows/ci.yml`), Docker (`infra/docker/`), `docker-compose.yml`/`.prod.yml`, pre-commit hooks — merged additively, keeping the trunk's already-working app code over phase-1's earlier scaffolding. Fixed a broken `pyproject.toml` (`readme = "../README.md"` broke `pip install -e .`; missing `[project.dependencies]`), rewrote CI/compose env vars to match the trunk's actual `Settings` fields, added `output: "standalone"` to `next.config.mjs` so the frontend production Docker image builds. See `DECISIONS.md` ADR-021/ADR-022.
+- **+ `phase-6-strategy-signals`**: the real Strategy & Signal Intelligence Engine (5 reference strategies, indicator library, feature pipeline, regime detection, ensemble, filter chain, its own backtest runner) — repo `ROADMAP.md` Phase 4 is now complete. Kept its `Candle`/`Timeframe` types self-contained (`app/strategies/market_types.py`) rather than unifying with `app/domain/market.py`. See `DECISIONS.md` ADR-024.
+- **`phase-3-auth-vault` and `core-domain-database`** (Phase 2's fuller schema): surveyed, not deep-merged — both redesigned the entire foundational layer independently and neither's content is required by the forecasting work this session actually needed to build. See `DECISIONS.md` ADR-023.
+- **Stabilization**: fixed the only mypy error (dead code left over from the phase-1 merge), all ruff/black findings, and a genuine pre-existing bug in `MarketDataService`'s sampling throttle (`time.monotonic()` compared against a `0.0` "never sampled" sentinel — wrongly throttled the first sample whenever container uptime was below the configured interval; this file's Known Issues previously mis-attributed the resulting test failures to "resource contention"). See `DECISIONS.md` ADR-025. **461/461 backend tests pass**, up from 337/339 at the trunk baseline.
+
 ### Added — 2026-08-07 (Demo Trading Engine, Market Replay & Backtesting Foundation)
 
 External task spec "Phase 5" — implements this repo's `ROADMAP.md` Phase 6 (Execution Engine & Demo Trading) and Phase 7 (Backtesting Engine) in full, plus integration-boundary-only interfaces for Phase 4 (Strategy Engine) and Phase 5 (Risk Engine). See `DECISIONS.md` ADR-015 for the phase-numbering mapping and ADR-016 through ADR-019 for the other significant decisions made this session.

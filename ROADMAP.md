@@ -16,20 +16,21 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
-## Phase 1 — Foundations ⚠️ PARTIALLY COMPLETE
+## Phase 1 — Foundations ⚠️ PARTIALLY COMPLETE (CI/CD & docker-compose merged from `phase-1-project-scaffold` — see `DECISIONS.md` ADR-020/ADR-021)
 
 - **Objectives:** Stand up the repository skeleton, developer tooling, and the base infrastructure every later phase depends on.
 - **Deliverables:**
-  - [x] Backend/frontend folder scaffolding matching `CLAUDE.md` §6 (the subset needed so far — `strategies/`, `risk/`, `execution/`, etc. don't exist yet, correctly, since nothing needs them).
-  - [ ] `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis) — **not done**.
-  - [ ] CI pipeline (GitHub Actions) — **not done**.
+  - [x] Backend/frontend folder scaffolding matching `CLAUDE.md` §6.
+  - [x] `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis) — `docker-compose.yml` + `docker-compose.prod.yml` overlay. Config-validated (`docker compose config`), **not build-verified** — no Docker daemon in this session's sandbox.
+  - [x] CI pipeline (GitHub Actions) — `.github/workflows/ci.yml`: backend lint/type-check/test, frontend lint/type-check/test/build, Docker image build validation.
   - [x] Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
-  - [x] Base database schema + Alembic migrations for `users`, `accounts` — **minimal subset, no `roles`/`user_roles` table** (see `DECISIONS.md` ADR-011).
-  - [~] Authentication skeleton: JWT issuance done (register/login); refresh-token *consumption* endpoint, password-hash-only (no MFA), **no RBAC scaffolding** — `admin`/`trader`/`viewer` roles don't exist.
+  - [x] Base database schema + Alembic migrations for `users`, `accounts` — **minimal subset, no `roles`/`user_roles` table** (see `DECISIONS.md` ADR-011). A fuller schema (portfolio/risk/notifications/analytics/audit/journal/watchlist/ai/system) exists independently on the `core-domain-database` branch but was not merged — see `DECISIONS.md` ADR-023.
+  - [~] Authentication skeleton: JWT issuance done (register/login), Argon2id password hashing; refresh-token *consumption* endpoint, MFA, and RBAC scaffolding (`admin`/`trader`/`viewer` roles) **do not exist** in the merged trunk. A fuller design (rotating/revocable refresh tokens, RBAC, audit logging) exists independently on the `phase-3-auth-vault` branch but was not merged — see `DECISIONS.md` ADR-023.
   - [x] Structured logging setup (`structlog`) wired into FastAPI.
+  - [x] Pre-commit hooks (`.pre-commit-config.yaml`: black/isort/ruff for backend, eslint for frontend).
 - **Dependencies:** Phase 0.
-- **Acceptance Criteria:** Not fully met — no `docker-compose`, no CI. The API does respond to a health-check endpoint and enforces JWT auth on protected routes (verified manually, not via CI).
-- **Estimated Effort:** 2–3 weeks (remaining: CI/CD, docker-compose, RBAC, MFA, pre-commit hooks).
+- **Acceptance Criteria:** Partially met — CI/docker-compose/pre-commit now exist; RBAC/MFA/refresh-rotation remain the open gap.
+- **Estimated Effort:** ~1 week remaining (RBAC/MFA/refresh-rotation, by merging or reimplementing `phase-3-auth-vault`'s design against the trunk's current schema).
 
 ---
 
@@ -61,17 +62,18 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
-## Phase 4 — Strategy Engine & Technical Indicators ⚠️ PARTIALLY COMPLETE
+## Phase 4 — Strategy Engine & Technical Indicators ✅ COMPLETE (merged from `phase-6-strategy-signals` — see `DECISIONS.md` ADR-020/ADR-024)
 
 - **Objectives:** Pluggable strategy framework and a shared indicator library.
 - **Deliverables:**
-  - [x] `IStrategy` interface, `StrategySignal` model — `backend/app/strategies/interface.py`. Boundary only, per the external task spec's explicit instruction not to build real strategies in the same phase that built Phases 6/7 (see `DECISIONS.md` ADR-019) — no concrete `IStrategy` subclass exists.
-  - [ ] Indicator library (SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume-based indicators), computed and cached per timeframe — only ATR exists (`app/execution/stops.py::compute_atr`, scoped to stop-distance sizing, not a general library).
-  - [ ] At least 2 reference deterministic strategies (e.g., trend-following and mean-reversion) for validation.
-  - [ ] Strategy configuration storage (DB-backed, versioned parameters).
+  - [x] `IStrategy` interface, `StrategySignal` model — `backend/app/strategies/interface.py` (original boundary stub, unchanged) plus a second, real `IStrategy` ABC in `backend/app/strategies/base.py` used by the concrete strategies below.
+  - [x] Indicator library (SMA/EMA, RSI, MACD, Bollinger Bands, ATR, ADX, ROC, Momentum, VWAP), look-ahead-safe with explicit warm-up handling — `backend/app/strategies/features/indicators.py`.
+  - [x] 5 reference deterministic strategies (trend-following, momentum, mean-reversion, breakout, DCA) — `backend/app/strategies/{trend_following,momentum,mean_reversion,breakout,dca}.py`.
+  - [ ] Strategy configuration storage (DB-backed, versioned parameters) — strategies are configured per-request via `StrategyConfig`/`build_config`, not persisted to the DB.
 - **Dependencies:** Phase 3.
-- **Acceptance Criteria:** Not met — no reference strategy exists to produce signals yet.
-- **Estimated Effort:** 2–3 weeks (remaining: indicator library + 2 reference strategies + config storage).
+- **Acceptance Criteria:** Met for signal generation (regime detection, ensemble, filter chain, no-look-ahead backtesting, all with dedicated leakage tests) — not met for persisted strategy configuration.
+- **Estimated Effort:** Complete except config storage (~2–3 days remaining).
+- **Known caveat:** kept its own `Candle`/`Timeframe` types (`app/strategies/market_types.py`), independent of `app/domain/market.py` used by exchanges/execution/backtesting, and its own backtest runner (`app/strategies/backtest.py`) independent of `app/backtesting/`'s `BacktestRunner`. Not yet unified with either — see `DECISIONS.md` ADR-024 and `CLAUDE.md` §9 Known Issues before assuming interchangeability.
 
 ---
 

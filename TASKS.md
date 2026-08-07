@@ -25,20 +25,20 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Phase 1 — Foundations (PARTIAL — minimal subset done, see `DECISIONS.md` ADR-011)
+## Phase 1 — Foundations (PARTIAL — CI/docker/pre-commit merged from `phase-1-project-scaffold`, see `DECISIONS.md` ADR-020/ADR-021; RBAC/refresh-rotation still open, see ADR-023)
 
 - [x] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6 (subset actually needed so far)
 - [x] Initialize backend Python project (`backend/pyproject.toml`, `requirements.txt`/`requirements-dev.txt`)
 - [x] Initialize frontend TypeScript/Next.js project
-- [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
+- [x] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis) — config-validated, not build-verified (no Docker daemon in sandbox)
 - [x] Configure `pydantic-settings`-based config loading + `.env.example` (backend and frontend)
 - [x] Set up structured logging (`structlog`)
 - [x] Set up Alembic migrations tooling
 - [x] Create base DB schema: `users`, `accounts` — **no `roles`/`user_roles` table yet**
-- [~] Implement JWT auth: issuance done (`/auth/register`, `/auth/login`); refresh-token *consumption* endpoint not implemented; password hashing (Argon2) done
-- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
-- [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
-- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
+- [~] Implement JWT auth: issuance done (`/auth/register`, `/auth/login`), Argon2id password hashing done; refresh-token *consumption* endpoint not implemented
+- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`) — reference design exists on `phase-3-auth-vault` branch, not merged
+- [x] Set up GitHub Actions CI (lint, type-check, unit tests, build) — `.github/workflows/ci.yml`
+- [x] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
 - [x] Write foundational unit/integration tests for auth (`tests/integration/test_api_auth_and_exchange.py`)
 - [x] Update `API_REFERENCE.md` with implemented auth endpoints
 - [x] Update `DATABASE.md` with implemented schema
@@ -81,16 +81,17 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Minimal Next.js frontend: connection page + dashboard widgets, verified end-to-end in a real browser
 - [x] 115 backend tests + 9 frontend tests, `ruff`/`mypy`/`eslint`/`tsc` clean
 
-## Phase 4 — Strategy Engine & Technical Indicators (PARTIAL — integration boundary only, see DECISIONS.md ADR-019)
+## Phase 4 — Strategy Engine & Technical Indicators ✅ DONE (merged from `phase-6-strategy-signals`, see `DECISIONS.md` ADR-020/ADR-024)
 
-- [x] Define `IStrategy` interface and `StrategySignal` model (`app/strategies/interface.py` — boundary only, per task-spec instruction not to build real strategies yet)
-- [ ] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators (only ATR exists so far, `app/execution/stops.py::compute_atr`, for stop-distance sizing — not a general indicator library)
-- [ ] Per-timeframe indicator caching
-- [ ] Reference strategy #1 (trend-following)
-- [ ] Reference strategy #2 (mean-reversion)
-- [ ] Strategy configuration storage (DB-backed, versioned)
-- [ ] Tests against known fixture windows
-- [ ] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+- [x] Define `IStrategy` interface and `StrategySignal` model — `app/strategies/interface.py` (original boundary stub) plus a real `IStrategy` ABC in `app/strategies/base.py`
+- [x] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, ADX, ROC, Momentum, VWAP — `app/strategies/features/indicators.py`
+- [x] Per-timeframe indicator caching — `app/strategies/features/pipeline.py`'s `FeatureSet`
+- [x] Reference strategy #1 (trend-following) — `app/strategies/trend_following.py`
+- [x] Reference strategy #2 (mean-reversion) — `app/strategies/mean_reversion.py`
+- [x] 3 additional reference strategies (momentum, breakout, DCA) — beyond the ROADMAP minimum of 2
+- [ ] Strategy configuration storage (DB-backed, versioned) — configured per-request via `StrategyConfig`, not persisted
+- [x] Tests against known fixture windows — `tests/unit/test_strategies.py`, `tests/unit/test_lookahead.py`, `tests/unit/test_warmup.py`, `tests/unit/test_indicators.py`
+- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`, `docs/strategy-engine.md`
 
 ## Phase 5 — Risk Engine (PARTIAL — integration boundary + account-level-only gate, see DECISIONS.md ADR-019)
 
