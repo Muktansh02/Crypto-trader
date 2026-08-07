@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import account, auth, backtests, demo, exchange, health, markets, replay
+from app.api.v1 import (
+    account,
+    auth,
+    backtests,
+    demo,
+    exchange,
+    health,
+    markets,
+    replay,
+    strategy_routes,
+)
 
 api_router = APIRouter()
 api_router.include_router(health.router)
@@ -13,3 +23,4 @@ api_router.include_router(markets.router)
 api_router.include_router(demo.router)
 api_router.include_router(backtests.router)
 api_router.include_router(replay.router)
+api_router.include_router(strategy_routes.router)

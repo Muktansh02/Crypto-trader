@@ -59,16 +59,21 @@ No endpoint places, cancels, or modifies an order, or moves funds — see `ARCHI
 | GET | `/api/v1/market/candles?symbol=&interval=&start=&end=` | Historical OHLCV. `interval` must be one of `CandleInterval` (`1m`,`5m`,`15m`,`30m`,`1h`,`2h`,`4h`,`6h`,`8h`,`12h`,`1d`,`3d`,`1w`,`1M`) | Implemented |
 | WS | `market.ticks.{symbol}` (via `/api/v1/ws`) | Live tick stream subscription (multiplexed WS gateway to the frontend) | Planned — the backend's internal CoinDCX WebSocket manager exists (`app/exchanges/coindcx/websocket.py`) and feeds `MarketDataService`, but nothing re-broadcasts it to frontend clients yet |
 
-## 5. Strategies (Planned — Phase 4)
+## 5. Strategies (Partially Implemented — see note)
 
-| Method | Path | Description | Min Role |
-|---|---|---|---|
-| GET | `/api/v1/strategies` | List strategies | viewer |
-| POST | `/api/v1/strategies` | Create a strategy (draft status) | trader |
-| GET | `/api/v1/strategies/{id}` | Strategy detail + active config | viewer |
-| PUT | `/api/v1/strategies/{id}/config` | Update parameters (creates new `strategy_configs` version) | trader |
-| POST | `/api/v1/strategies/{id}/enable` | Enable in a given mode (demo/forward_test/live) | trader (live requires MFA step-up) |
-| POST | `/api/v1/strategies/{id}/disable` | Disable | trader |
+**Status note:** `GET /api/v1/strategies`, `GET /api/v1/strategies/{id}`, `POST /api/v1/signals/generate`, `POST /api/v1/regimes/detect`, and `POST /api/v1/backtests/run` are implemented today in `backend/app/api/v1/router.py`, but **unauthenticated and without persistence** — candles are supplied in the request body per call, there is no `strategy_configs` DB table yet, and Min Role below is aspirational (not enforced) until Phase 1 auth exists. See `docs/strategy-engine.md` §13 for exact request/response shapes. The remaining rows are still Planned.
+
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| GET | `/api/v1/strategies` | List registered strategies + parameter schemas | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/strategies/{id}` | Strategy detail (params, timeframes, preferred regimes) | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/strategies` | Create a strategy (draft status) | trader | Planned |
+| PUT | `/api/v1/strategies/{id}/config` | Update parameters (creates new `strategy_configs` version) | trader | Planned |
+| POST | `/api/v1/strategies/{id}/enable` | Enable in a given mode (demo/forward_test/live) | trader (live requires MFA step-up) | Planned |
+| POST | `/api/v1/strategies/{id}/disable` | Disable | trader | Planned |
+| POST | `/api/v1/signals/generate?strategy_id=...` | Generate one signal from supplied candles | trader | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/regimes/detect` | Detect market regime from supplied candles | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/backtests/run?strategy_id=...` | Run the scope-limited backtest runner over supplied candles | trader | **Implemented** (in-memory, no auth; not the full Phase 7 Backtesting Engine) |
 
 ## 6. Risk Configuration (Planned — Phase 5)
 

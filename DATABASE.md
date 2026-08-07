@@ -33,6 +33,8 @@ Encrypted API credentials per account. `id`, `account_id`, `exchange_name`, `api
 ### `strategies`
 Strategy definitions. `id`, `name`, `strategy_type` (maps to an `IStrategy` implementation), `owner_id` (user), `status` (`draft`/`backtesting`/`forward_testing`/`live_eligible`/`live`/`disabled`), `created_at`, `updated_at`.
 
+**Implementation status:** not created — this table does not exist. `backend/app/strategies/base.py::StrategyConfig` is the in-memory shape this table (plus `strategy_configs` below) will eventually map to; see `docs/strategy-engine.md` §2/§7.
+
 ### `strategy_configs`
 Versioned parameter sets for a strategy (so parameters can change without losing history). `id`, `strategy_id`, `version`, `parameters` (`jsonb`), `advisory_enabled`, `advisory_weight`, `created_at`, `is_active`.
 
