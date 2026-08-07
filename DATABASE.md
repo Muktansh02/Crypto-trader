@@ -1,6 +1,6 @@
 # DATABASE.md — Database Design
 
-Status: **design only** — no database, migrations, or ORM models exist yet (Phase 1 onward in `ROADMAP.md`). This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`.
+Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. `strategies`, `strategy_configs`, `risk_profiles`, `orders`, `trades` (fills), `positions`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§4 below are new sections documenting what's actually implemented.
 
 ---
 
@@ -63,15 +63,46 @@ Alert delivery log. `id`, `user_id`, `channel` (`email`/`webhook`/`push`), `even
 ### `audit_log` (general, non-trading)
 Configuration and permission changes (risk limit edits, role changes, kill-switch toggles). `id`, `actor_user_id`, `action`, `target_type`, `target_id`, `before` (`jsonb`), `after` (`jsonb`), `created_at`.
 
+## 3.1 Implemented (Phase 2/3 — Exchange Integration & Market Data)
+
+Implemented in migration `0001`, models in `backend/app/db/models.py`. `users`/`accounts` here are a minimal subset of §3 above (no `roles`/`user_roles` — see `DECISIONS.md` ADR-011); `exchange_credentials` matches §3's design exactly.
+
+### `users` (minimal)
+`id` (uuid), `email` (unique), `password_hash`, `created_at`, `updated_at`. No `mfa_enabled`/`mfa_secret_encrypted` yet.
+
+### `accounts` (minimal)
+`id`, `user_id` (FK), `exchange_name`, `display_name`, `created_at`, `updated_at`. No `mode_default` yet (no Demo/Forward-Test/Live modes exist to default to).
+
+### `exchange_credentials`
+As designed in §3: `id`, `account_id` (FK, unique — one credential set per account), `exchange_name`, `encrypted_api_key`, `encrypted_api_secret`, `wrapped_data_key`, `encryption_key_id`, `created_at`, `updated_at`, `rotated_at`.
+
+### `markets`
+Normalized market metadata (canonical `Market` model). `id`, `exchange`, `symbol` (canonical, e.g. `BTC-INR`), `exchange_symbol` (native), `base_currency`, `target_currency`, `min_quantity`, `max_quantity`, `min_notional`, `price_precision`, `quantity_precision`, `step_size`, `order_types` (json), `status`, `extra` (json — exchange-specific overflow fields), `created_at`, `updated_at`. Unique on `(exchange, symbol)`.
+
+### `ingestion_status`
+Historical-backfill bookkeeping. `id`, `exchange`, `symbol`, `interval`, `mode` (`backfill`/`incremental`/`scheduled`/`manual`), `status` (`pending`/`running`/`completed`/`failed`/`paused`), `range_start`, `range_end`, `cursor` (resume point), `candles_ingested`, `last_error`, `created_at`, `updated_at`. Unique on `(exchange, symbol, interval, mode)` — each mode tracks its own progress independently.
+
+### `data_validation_failures`
+Quarantine log for rejected/invalid inbound market data. `id`, `time`, `exchange`, `symbol` (nullable), `source` (`rest`/`websocket`/`historical_backfill`), `reason`, `raw_payload` (json).
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
-### `candles`
-OHLCV data. Hypertable partitioned on `time`. Columns: `time`, `exchange_name`, `symbol`, `interval` (e.g. `1m`/`5m`/`1h`/`1d`), `open`, `high`, `low`, `close`, `volume`. Composite unique constraint on `(exchange_name, symbol, interval, time)`. Continuous aggregates roll `1m` candles up to larger intervals rather than re-ingesting.
+### `candles` (Implemented)
+OHLCV data. Composite primary key `(time, exchange, symbol, interval)` doubles as the dedup/upsert key (`ON CONFLICT DO NOTHING`). Columns: `time`, `exchange`, `symbol`, `interval` (`1m`/`5m`/`15m`/`30m`/`1h`/`2h`/`4h`/`6h`/`8h`/`12h`/`1d`/`3d`/`1w`/`1M`), `open`, `high`, `low`, `close`, `volume` — all price/quantity columns `NUMERIC(38,18)`. Converted to a TimescaleDB hypertable in migration `0001` when the extension is present (silently skipped otherwise, e.g. local sqlite/plain-Postgres). No continuous aggregates yet (planned once multi-timeframe rollups are needed).
 
-### `ticks`
-Raw trade/quote stream, used for high-fidelity backtesting and live pricing. Hypertable partitioned on `time`. Columns: `time`, `exchange_name`, `symbol`, `price`, `quantity`, `side`. Aggressive retention policy (e.g. 30–90 days) — long-term analysis relies on `candles`, not raw ticks.
+### `market_trades` (Implemented — supersedes the originally-planned `ticks` name)
+Raw trade prints (renamed from this document's original `ticks` to avoid clashing with the `trades` table in §3, which is reserved for order *fills*, Phase 6+). `id`, `time`, `exchange`, `symbol`, `trade_id`, `price`, `quantity`, `side`. Unique on `(exchange, symbol, trade_id)` for dedup. Hypertable + **90-day retention policy** (`add_retention_policy`) when TimescaleDB is present.
 
-Retention and compression policies (TimescaleDB native features) are configured per table in Phase 3 and documented here once finalized with concrete values.
+### `ticker_snapshots` (Implemented)
+*Sampled* ticker history (not one row per tick — the authoritative "current" ticker lives in Redis, see `ARCHITECTURE.md` §6 and `DECISIONS.md` ADR-012). Composite PK `(time, exchange, symbol)`. Columns: `last_price`, `bid`, `ask`, `volume_24h`. Written at most once per `ticker_sample_interval_seconds` (default 5s) per symbol by `MarketDataService`. Hypertable + **30-day retention policy**.
+
+### `order_book_snapshots` (Implemented)
+*Sampled* depth snapshots (top-N levels as JSON, not a row per WebSocket update). `id`, `time`, `exchange`, `symbol`, `bids` (json), `asks` (json), `sequence`. Written at most once per `orderbook_sample_interval_seconds` (default 5s) per symbol; the full-fidelity current state lives in-memory in `OrderBookStateManager`, not this table. Hypertable + **30-day retention policy**.
+
+### `connection_events` (Implemented)
+Append-only connection/health event log (connect, disconnect, verify, rate-limit, circuit-breaker trip). `id`, `time`, `exchange`, `event_type`, `detail`. Hypertable + **180-day retention policy**.
+
+See `DECISIONS.md` ADR-012 for the full sampling/retention reasoning.
 
 ## 5. Relationships (Summary)
 
@@ -101,4 +132,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-No migrations exist yet. This document will be updated with the actual migration history and any deviations as Phases 1–13 implement the schema incrementally.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Verified against sqlite in the test suite; not yet run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies` onward remain undesigned-in-code, per the original target in §3. This document will be updated further as later phases implement the remaining schema.

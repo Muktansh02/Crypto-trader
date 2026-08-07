@@ -25,50 +25,61 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Phase 1 — Foundations (not started)
+## Phase 1 — Foundations (PARTIAL — minimal subset done, see `DECISIONS.md` ADR-011)
 
-- [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
-- [ ] Initialize backend Python project (dependency management, `pyproject.toml`)
-- [ ] Initialize frontend TypeScript/Next.js project
+- [x] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6 (subset actually needed so far)
+- [x] Initialize backend Python project (`backend/pyproject.toml`, `requirements.txt`/`requirements-dev.txt`)
+- [x] Initialize frontend TypeScript/Next.js project
 - [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
-- [ ] Configure `pydantic-settings`-based config loading + `.env.example`
-- [ ] Set up structured logging (`structlog` or equivalent)
-- [ ] Set up Alembic migrations tooling
-- [ ] Create base DB schema: `users`, `accounts`, `roles`
-- [ ] Implement JWT auth (issuance, refresh, password hashing)
+- [x] Configure `pydantic-settings`-based config loading + `.env.example` (backend and frontend)
+- [x] Set up structured logging (`structlog`)
+- [x] Set up Alembic migrations tooling
+- [x] Create base DB schema: `users`, `accounts` — **no `roles`/`user_roles` table yet**
+- [~] Implement JWT auth: issuance done (`/auth/register`, `/auth/login`); refresh-token *consumption* endpoint not implemented; password hashing (Argon2) done
 - [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
 - [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
 - [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
-- [ ] Write foundational unit/integration tests for auth
-- [ ] Update `API_REFERENCE.md` with implemented auth endpoints
-- [ ] Update `DATABASE.md` with implemented schema
-- [ ] Update `CHANGELOG.md`
+- [x] Write foundational unit/integration tests for auth (`tests/integration/test_api_auth_and_exchange.py`)
+- [x] Update `API_REFERENCE.md` with implemented auth endpoints
+- [x] Update `DATABASE.md` with implemented schema
+- [x] Update `CHANGELOG.md`
 
-## Phase 2 — Exchange Integration Layer (not started)
+## Phase 2 — Exchange Integration Layer ✅ DONE (this session)
 
-- [ ] Define `IExchangeAdapter` interface
-- [ ] Define shared domain models (`Ticker`, `OrderBook`, `Candle`, `OrderRequest`, `OrderResult`, `AccountBalance`)
-- [ ] Implement `CoinDCXAdapter`: HMAC auth
-- [ ] Implement `CoinDCXAdapter`: balance/ticker/orderbook/OHLCV REST calls
-- [ ] Implement `CoinDCXAdapter`: order placement/cancellation/status
-- [ ] Implement `CoinDCXAdapter`: WebSocket market-data subscription + reconnection/backoff
-- [ ] Implement `CoinDCXAdapter`: WebSocket account-update subscription
-- [ ] Implement `ExchangeError` hierarchy + CoinDCX error-code mapping
-- [ ] Implement adapter factory/registry
-- [ ] Implement encrypted storage/retrieval of exchange API credentials
-- [ ] Integration tests against CoinDCX sandbox/testnet or recorded fixtures
-- [ ] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md` if needed
-- [ ] Update `CHANGELOG.md`
+- [x] Define `ExchangeProvider` interface (`app/exchanges/base.py`) — this repo's name for `IExchangeAdapter`
+- [x] Define shared domain models (`Ticker`, `OrderBook`, `Candle`, `Market`, `Trade`, `ExchangeAccount`, `ExchangeBalance`, `ExchangeConnectionStatus`) — **deliberately no `OrderRequest`/`OrderResult`**, no execution capability exists
+- [x] Implement `CoinDCXProvider`: HMAC auth (`app/exchanges/coindcx/auth.py`)
+- [x] Implement `CoinDCXProvider`: balance/ticker/orderbook/OHLCV REST calls
+- [ ] ~~Implement `CoinDCXProvider`: order placement/cancellation/status~~ — **explicitly out of scope**, no such method exists on `ExchangeProvider`
+- [x] Implement `CoinDCXProvider`: WebSocket market-data subscription + reconnection/backoff (`app/exchanges/coindcx/websocket.py`) — channel/event names are best-effort, see `DECISIONS.md` ADR-009
+- [ ] ~~Implement `CoinDCXProvider`: WebSocket account-update subscription~~ — not documented/confirmed anywhere reachable; not implemented
+- [x] Implement `ExchangeError` hierarchy + CoinDCX error-code mapping
+- [x] Implement adapter factory/registry (`app/exchanges/registry.py`)
+- [x] Implement encrypted storage/retrieval of exchange API credentials (`app/services/credential_vault.py`, envelope encryption)
+- [x] Integration tests: `respx`-mocked HTTP (no CoinDCX sandbox was reachable in this environment) — `tests/integration/test_coindcx_provider.py`, `test_mock_provider.py`
+- [x] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md`
+- [x] Update `CHANGELOG.md`
 
-## Phase 3 — Market Data & Storage (not started)
+## Phase 3 — Market Data & Storage ✅ DONE (this session)
 
-- [ ] Market Data Service: live ingestion + normalization
-- [ ] TimescaleDB hypertables for OHLCV/tick data
-- [ ] Historical OHLCV backfill job
-- [ ] Redis caching for hot ticker/orderbook snapshots
-- [ ] Retention + continuous-aggregate policies
-- [ ] Tests: ingestion correctness, backfill completeness, query performance
-- [ ] Update `DATABASE.md`, `CHANGELOG.md`
+- [x] Market Data Service: live ingestion + normalization (`app/services/market_data_service.py`)
+- [x] TimescaleDB hypertables for OHLCV/tick data (migration `0001`, conditional on extension presence — not verified against a real Postgres+TimescaleDB instance, none available in the session sandbox)
+- [x] Historical OHLCV backfill job (`app/services/historical_downloader.py`) — backfill/incremental/scheduled/manual, resumable, deduped
+- [x] Redis caching for hot ticker/orderbook snapshots (`app/services/cache.py`, fails soft)
+- [x] Retention policies (90d trades, 30d ticker/orderbook snapshots, 180d connection events) — **no continuous aggregates yet** (not needed until a consumer requires multi-timeframe rollups)
+- [x] Tests: ingestion correctness, backfill resumability/dedup (`tests/integration/test_market_data_service.py`, `test_historical_downloader.py`) — **query performance not benchmarked** (no real Postgres+TimescaleDB instance available)
+- [x] Update `DATABASE.md`, `CHANGELOG.md`
+
+### Additional (beyond this repo's own Phase 2/3 scope, done because the external task spec required them)
+
+- [x] Reusable async HTTP client with retries/backoff/circuit breaker (`app/services/http_client.py`, `circuit_breaker.py`)
+- [x] Central rate-limit manager (`app/services/rate_limiter.py`)
+- [x] Order-book state manager: snapshot/delta/staleness/sequence-gap/duplicate detection (`app/services/orderbook_manager.py`)
+- [x] Market-data freshness/health tracker (`app/services/market_health.py`)
+- [x] `MockExchangeProvider` + `MockWebSocketFeed` (`app/exchanges/mock/`)
+- [x] Minimal read-only FastAPI app (auth, exchange connection, account, market data, health endpoints)
+- [x] Minimal Next.js frontend: connection page + dashboard widgets, verified end-to-end in a real browser
+- [x] 115 backend tests + 9 frontend tests, `ruff`/`mypy`/`eslint`/`tsc` clean
 
 ## Phase 4 — Strategy Engine & Technical Indicators (not started)
 
@@ -230,3 +241,11 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [ ] Exportable PDF/CSV analytics reports
 - [ ] Webhook-based third-party strategy signal ingestion
 - [ ] Multi-tenant account support beyond single-operator use
+
+## Carried-over from Phase 2/3 session (not blocking, but should not be forgotten)
+
+- [ ] Verify CoinDCX WebSocket channel/event names (`app/exchanges/coindcx/constants.py`) against live `docs.coindcx.com` the moment it's reachable — current values are best-effort (`DECISIONS.md` ADR-009); switch `OrderBookStateManager` from always-snapshot to real incremental deltas once the protocol is confirmed (ADR-013).
+- [ ] Run Alembic migration `0001` against a real PostgreSQL + TimescaleDB instance and verify hypertable/retention-policy creation (only sqlite was available in the session sandbox).
+- [ ] Upgrade frontend to Next.js 16.x + React 19 to close the remaining `npm audit` advisories (`DECISIONS.md` ADR-014) — verify App Router pages still work after the bump.
+- [ ] Complete remaining Phase 1 (Foundations) scope: docker-compose dev environment, CI pipeline, RBAC (`admin`/`trader`/`viewer`), MFA, refresh-token rotation/revocation, pre-commit hooks.
+- [ ] Wire a `/api/v1/ws` multiplexed WebSocket gateway so the frontend can subscribe to live ticks/order-book updates directly, instead of only REST-polling `/market/*` (the backend's internal CoinDCX WebSocket manager and `MarketDataService` already exist — only the frontend-facing broadcast layer is missing).

@@ -1,6 +1,8 @@
 # API_REFERENCE.md — API Reference
 
-Status: **no endpoints implemented yet.** This document defines the API conventions and the planned endpoint catalog so implementation is consistent. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
+Status: **Auth (minimal), Exchange Connection, Account, Market Data, and Health endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
+
+Interactive OpenAPI docs are served by FastAPI at `/api/docs` when the backend is running.
 
 ---
 
@@ -15,35 +17,47 @@ Status: **no endpoints implemented yet.** This document defines the API conventi
 - **Real-time:** a single authenticated WebSocket endpoint `/api/v1/ws` multiplexes subscriptions (market data ticks, order/position updates, decision events) via a subscribe/unsubscribe message protocol — avoids one-socket-per-concern sprawl.
 - **RBAC:** each endpoint below notes the minimum role required (`viewer` < `trader` < `admin`).
 
-## 2. Auth (Planned — Phase 1)
+## 2. Auth (Implemented — minimal subset; see `DECISIONS.md` ADR-011)
 
-| Method | Path | Description | Min Role |
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| POST | `/api/v1/auth/register` | Create a user account (`email`, `password` min 10 chars) | — (public) | Implemented |
+| POST | `/api/v1/auth/login` | Authenticate, issue an access + refresh token pair (JWT, HS256) | — | Implemented |
+| POST | `/api/v1/auth/refresh` | Exchange refresh token for new access token | — | Planned |
+| POST | `/api/v1/auth/logout` | Invalidate refresh token | viewer | Planned |
+| POST | `/api/v1/auth/mfa/enroll` | Begin TOTP MFA enrollment | viewer | Planned |
+| POST | `/api/v1/auth/mfa/verify` | Confirm MFA enrollment / step-up auth | viewer | Planned |
+
+There is currently no RBAC — every authenticated user has implicit `trader`-equivalent access to their own account's endpoints only (`accounts.user_id` scoping). "Min Role" above reflects the target design, not enforced behavior yet.
+
+`POST /auth/login` response: `{"access_token": str, "refresh_token": str, "token_type": "bearer"}`. Access tokens expire in 15 minutes, refresh tokens in 7 days (not yet consumable — no `/auth/refresh` endpoint exists yet).
+
+## 3. Exchange Connection & Account (Implemented — read-only only)
+
+No generic `/accounts` CRUD exists yet — connection is CoinDCX-specific and scoped to the authenticated user's implicit single CoinDCX account (auto-created on first `/exchange/connect`).
+
+| Method | Path | Description | Status |
 |---|---|---|---|
-| POST | `/api/v1/auth/register` | Create a user account | — (public, subject to registration policy) |
-| POST | `/api/v1/auth/login` | Authenticate, issue access+refresh tokens | — |
-| POST | `/api/v1/auth/refresh` | Exchange refresh token for new access token | — |
-| POST | `/api/v1/auth/logout` | Invalidate refresh token | viewer |
-| POST | `/api/v1/auth/mfa/enroll` | Begin TOTP MFA enrollment | viewer |
-| POST | `/api/v1/auth/mfa/verify` | Confirm MFA enrollment / step-up auth | viewer |
+| POST | `/api/v1/exchange/connect` | Body `{api_key, api_secret}`. Verifies against CoinDCX **before** persisting (encrypted, envelope encryption); returns `{connected: bool, masked_api_key: str}` — the plaintext key/secret are never returned or logged. | Implemented |
+| DELETE | `/api/v1/exchange/disconnect` | Revoke stored credentials for the current user's CoinDCX account. Returns `{disconnected: bool}`. | Implemented |
+| POST | `/api/v1/exchange/verify` | Re-check stored credentials are still valid against CoinDCX. Returns `{verified: bool}`. | Implemented |
+| GET | `/api/v1/exchange/status` | `{connection: ExchangeConnectionStatus, market_data_health: StreamHealth[], live_trading_enabled: false}` | Implemented |
+| GET | `/api/v1/account/info` | Canonical `ExchangeAccount` (account id, email, status) from CoinDCX, via stored credentials. | Implemented |
+| GET | `/api/v1/account/balances` | `{balances: ExchangeBalance[]}` — `available`/`locked` per currency. | Implemented |
 
-## 3. Accounts & Exchange Credentials (Planned — Phase 2)
+No endpoint places, cancels, or modifies an order, or moves funds — see `ARCHITECTURE.md` §5 and `app/exchanges/base.py`.
 
-| Method | Path | Description | Min Role |
+## 4. Market Data (Implemented — read-only, all require auth per this platform's convention)
+
+| Method | Path | Description | Status |
 |---|---|---|---|
-| GET | `/api/v1/accounts` | List accounts for current user | viewer |
-| POST | `/api/v1/accounts` | Create an account bound to an exchange | trader |
-| POST | `/api/v1/accounts/{account_id}/credentials` | Store encrypted exchange API credentials | trader |
-| DELETE | `/api/v1/accounts/{account_id}/credentials` | Revoke stored credentials | trader |
-| GET | `/api/v1/accounts/{account_id}/balance` | Current balance (live from exchange adapter, cached) | viewer |
-
-## 4. Market Data (Planned — Phase 3)
-
-| Method | Path | Description | Min Role |
-|---|---|---|---|
-| GET | `/api/v1/market/symbols` | List supported trading symbols | viewer |
-| GET | `/api/v1/market/candles` | Historical OHLCV (`symbol`, `interval`, `start`, `end`) | viewer |
-| GET | `/api/v1/market/ticker/{symbol}` | Current ticker snapshot | viewer |
-| WS | `market.ticks.{symbol}` (via `/api/v1/ws`) | Live tick stream subscription | viewer |
+| GET | `/api/v1/market/symbols` | All markets: `{markets: Market[]}` | Implemented |
+| GET | `/api/v1/market/symbols/{symbol}` | One market's metadata | Implemented |
+| GET | `/api/v1/market/ticker/{symbol}` | Current ticker snapshot | Implemented |
+| GET | `/api/v1/market/orderbook/{symbol}?depth=` | Order book (`depth` 1–200, default 50) | Implemented |
+| GET | `/api/v1/market/trades/{symbol}?limit=` | Recent trades (`limit` 1–500, default 50) | Implemented |
+| GET | `/api/v1/market/candles?symbol=&interval=&start=&end=` | Historical OHLCV. `interval` must be one of `CandleInterval` (`1m`,`5m`,`15m`,`30m`,`1h`,`2h`,`4h`,`6h`,`8h`,`12h`,`1d`,`3d`,`1w`,`1M`) | Implemented |
+| WS | `market.ticks.{symbol}` (via `/api/v1/ws`) | Live tick stream subscription (multiplexed WS gateway to the frontend) | Planned — the backend's internal CoinDCX WebSocket manager exists (`app/exchanges/coindcx/websocket.py`) and feeds `MarketDataService`, but nothing re-broadcasts it to frontend clients yet |
 
 ## 5. Strategies (Planned — Phase 4)
 
@@ -114,13 +128,13 @@ Note: there is intentionally no generic "place order" endpoint — orders only o
 | GET | `/api/v1/notifications` | List notifications for current user | viewer |
 | PUT | `/api/v1/notifications/preferences` | Configure alert channels/preferences | viewer |
 
-## 13. Health & Observability (Planned — Phase 1 / 16)
+## 13. Health & Observability
 
-| Method | Path | Description | Min Role |
+| Method | Path | Description | Status |
 |---|---|---|---|
-| GET | `/api/v1/health` | Liveness probe | — (public, no sensitive data) |
-| GET | `/api/v1/health/ready` | Readiness probe (DB/Redis/exchange connectivity) | — |
-| GET | `/metrics` | Prometheus metrics (internal network only) | — (network-restricted, not user-role-gated) |
+| GET | `/api/v1/health` | Liveness probe — `{"status": "ok"}` | Implemented |
+| GET | `/api/v1/health/ready` | Readiness probe — checks DB connectivity and CoinDCX REST connection state, returns `{"status": "ok"\|"degraded", "checks": {...}}` | Implemented |
+| GET | `/metrics` | Prometheus metrics (internal network only) | Planned — Phase 16 |
 
 ---
 

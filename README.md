@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: Planning & Architecture (Phase 0) complete. No application code has been written yet.** This repository currently contains the full architecture and documentation set that governs all future implementation. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: CoinDCX exchange integration & real-time market-data infrastructure implemented (read-only).** No order placement, strategy, risk, or execution logic exists yet — `LIVE_TRADING_ENABLED` is hard-clamped off in code. See `PROJECT_CONTEXT.md` for the live status snapshot.
 
 ---
 
@@ -46,7 +46,7 @@ Core capabilities (planned, see `ROADMAP.md` for delivery order):
 
 ## Tech Stack (Planned)
 
-- **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic
+- **Backend:** Python 3.11+ (3.12+ target, see `CLAUDE.md` §4), FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic
 - **Frontend:** React, Next.js, TypeScript, TailwindCSS
 - **Data:** PostgreSQL 16 + TimescaleDB, Redis 7
 - **ML:** PyTorch / scikit-learn for forecasting models
@@ -57,7 +57,25 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-No application code exists yet — there is nothing to run. Once Phase 1 (Foundations) lands, this section will be replaced with real local-development setup instructions (`docker-compose up` and friends). Until then, start by reading `CLAUDE.md`.
+No `docker-compose` yet (remaining Phase 1 scope) — run the backend and frontend directly:
+
+```bash
+# Backend
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="sqlite+aiosqlite:///./dev.db"
+export JWT_SECRET_KEY="<generate a real secret>"
+export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+See `DEPLOYMENT.md` §2 for the full verified command set, and `TESTING.md` §5 to run the test suites. Start by reading `CLAUDE.md`.
 
 ## Project Governance
 

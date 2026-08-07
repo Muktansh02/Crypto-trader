@@ -25,18 +25,28 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture.**
+**Phase: 2+3 in `ROADMAP.md` terms ("CoinDCX Integration & Real-Time Market Data Infrastructure") — substantially complete.** A minimal slice of Phase 1 (Foundations) was also implemented, out of necessity — see below.
 
-No application code exists yet. This session's deliverable is the complete documentation and architecture set listed below. Implementation has not started.
+Application code now exists under `backend/` (Python/FastAPI) and `frontend/` (Next.js/TypeScript). Read `PROJECT_CONTEXT.md` for the full current-state snapshot before continuing work.
 
 ### Completed Phases
-- [x] Phase 0: Project planning, architecture design, and full documentation suite (this session).
+- [x] Phase 0: Project planning, architecture design, and full documentation suite.
+- [~] Phase 1 (Foundations) — **partial, minimal subset only**: repo scaffolding, config/secrets loading, structured logging, base DB schema for `users`/`accounts`/`exchange_credentials` only, minimal JWT auth (register/login, no MFA/RBAC/refresh-rotation). No CI/CD, no docker-compose, no pre-commit hooks yet. See `DECISIONS.md` ADR-011.
+- [x] Phase 2 (Exchange Integration Layer): `ExchangeProvider` interface, `CoinDCXProvider` (REST, HMAC auth, error mapping), `MockExchangeProvider`, adapter registry, encrypted credential vault (envelope encryption).
+- [x] Phase 3 (Market Data & Storage): `MarketDataService`, historical candle downloader (resumable, deduped, batched), `OrderBookStateManager`, `MarketHealthTracker`, TimescaleDB-hypertable-ready schema + retention policies, Redis hot-cache for ticker/order-book.
+- Additionally implemented (ahead of `ROADMAP.md`'s own ordering, because the external task spec required them for Phase 4): CoinDCX WebSocket manager with reconnect/backoff state machine, rate limiter, circuit breaker, reusable async HTTP client, minimal read-only FastAPI endpoints, and a minimal Next.js frontend (connection page + dashboard widgets).
+
+### Explicitly NOT done (do not assume otherwise)
+- No order placement, cancellation, or any money-moving capability exists anywhere in the codebase — `LIVE_TRADING_ENABLED` is hard-clamped `False` in code, not just config (`app/core/config.py`).
+- No Strategy Engine, Risk Engine, Decision Pipeline, Execution Engine, Backtesting, Forecasting, or AI Advisory — Phases 4 (repo-numbering)/5–12 of `ROADMAP.md`.
+- No RBAC, MFA, refresh-token rotation/revocation, CI/CD pipeline, docker-compose, or pre-commit hooks — remaining Phase 1 scope.
+- CoinDCX WebSocket channel/event names are best-effort, not doc-verified — see `DECISIONS.md` ADR-009/ADR-013.
 
 ### Pending Phases
 See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
-1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth)
-2. Exchange Integration Layer (abstract adapter + CoinDCX)
-3. Market Data & Storage
+1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth) — **partially done, see above**
+2. Exchange Integration Layer (abstract adapter + CoinDCX) — **done**
+3. Market Data & Storage — **done**
 4. Strategy Engine & Technical Indicators
 5. Risk Engine
 6. Execution Engine & Demo Trading
@@ -56,11 +66,11 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 4. Coding Standards
 
-*(To be enforced starting Phase 1 — no code exists yet, but these standards are locked in now so Phase 1 starts correctly.)*
+*(In effect now — enforced manually via `black`/`isort`/`ruff`/`mypy`/`eslint`/`tsc` run locally; CI enforcement is still pending, see §9/§10.)*
 
-- **Language/runtime:** Python 3.12+ for backend, TypeScript (strict mode) for frontend.
-- **Style:** `black` + `isort` + `ruff` for Python; `eslint` + `prettier` for TypeScript. Enforced via pre-commit hooks and CI — no unformatted code merges.
-- **Typing:** Full type hints on all Python function signatures; `mypy --strict` (or an equivalent gradual-strict configuration recorded in `DECISIONS.md`) run in CI. TypeScript `strict: true`.
+- **Language/runtime:** Python 3.11+ in this dev environment (3.12+ is the target per original spec; `backend/pyproject.toml` currently declares `>=3.11` for practical compatibility with the available toolchain — revisit when the deployment target is finalized) for backend, TypeScript (strict mode) for frontend.
+- **Style:** `black` + `isort` + `ruff` for Python; `eslint` (`next lint`) for TypeScript. Configured in `backend/pyproject.toml` and `frontend/.eslintrc.json`; not yet wired into pre-commit hooks or CI.
+- **Typing:** Full type hints on all Python function signatures; `mypy` clean against `backend/app/` (gradual-strict — see `backend/pyproject.toml [tool.mypy]`, not `--strict` yet). TypeScript `strict: true` in `frontend/tsconfig.json`.
 - **Architecture layering:** Respect the dependency direction in `ARCHITECTURE.md` §4. Domain layer (`domain/`) never imports from `api/`, `repositories/`, or `adapters/`.
 - **No exchange-specific logic outside `exchanges/<exchange_name>/`.** If you catch yourself writing a CoinDCX-specific `if` anywhere else, stop and move it into the adapter.
 - **No trade execution shortcuts.** Nothing may call an exchange adapter's `place_order` except the Execution Engine, and the Execution Engine only accepts input that has passed the Risk Engine gate.
@@ -136,6 +146,8 @@ crypto-trader/
 └── CONTRIBUTING.md
 ```
 
+**Actual status of this structure as of Phase 2/3 completion:** `backend/app/{api,core,domain,exchanges,services,db}` and `backend/tests/{unit,integration,fixtures}` exist and are populated. `exchanges/` has `base.py`, `registry.py`, `coindcx/`, `mock/` as designed. `strategies/`, `forecasting/`, `ai_advisory/`, `decision_pipeline/`, `risk/`, `execution/`, `portfolio/`, `backtesting/`, `forward_testing/`, `analytics/`, `notifications/` do **not** exist yet — they belong to later phases and must not be stubbed out speculatively. `frontend/src/{app,components,lib}` exists with two pages (`/`, `/dashboard`, `/exchange`) and no state-management library wired in yet (not needed at this scale). `infra/`, `scripts/`, and root `docker-compose.yml` do **not** exist yet — remaining Phase 1 scope.
+
 ## 7. How to Continue Development
 
 1. **Read `CLAUDE.md` (this file) first**, then `PROJECT_CONTEXT.md` for the current snapshot, then `TASKS.md` for the active task list.
@@ -160,11 +172,15 @@ Decisions still open (to be resolved before the relevant phase starts): backgrou
 
 ## 9. Known Issues
 
-None yet — no code exists. This section will track real defects once implementation begins. Do not leave it empty out of laziness once there is something to record.
+- CoinDCX WebSocket channel/event names (`app/exchanges/coindcx/constants.py::WS_EVENT_*`) are best-effort, not verified against live docs (`docs.coindcx.com`/`coindcx.com` are blocked in this environment's network egress policy) — see `DECISIONS.md` ADR-009. Verify against live docs before depending on real-time streams in production.
+- `npm audit` reports several Next.js advisories with fixes only on the 16.x line; frontend is pinned to `next@14.2.35` (latest 14.x patch) as an interim measure — see `DECISIONS.md` ADR-014.
+- No RBAC/MFA/refresh-token revocation exists yet (`DECISIONS.md` ADR-011) — every authenticated user has implicit `trader`-equivalent access to only their own account's data, but there's no role differentiation.
+- No CI pipeline, docker-compose, or pre-commit hooks exist yet — local dev requires manually creating a Python venv (`backend/requirements-dev.txt`) and running `npm install` in `frontend/`.
+- `Settings.LIVE_TRADING_ENABLED` env field exists per the task's literal requirement but is intentionally never read for gating — `Settings.live_trading_enabled` (the property actually used) hard-returns `False`. Don't "simplify" this by making the property just return the field — that removes the defense-in-depth clamp deliberately, see `app/core/config.py`.
 
 ## 10. Current TODO List
 
-See `TASKS.md` for the authoritative, granular list. Immediate next step after this planning session: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation.
+See `TASKS.md` for the authoritative, granular list. Immediate next step: complete the remaining Phase 1 — Foundations scope (CI/CD, docker-compose, RBAC/MFA, pre-commit hooks) before starting Phase 4 (repo-numbering: Strategy Engine), per `ROADMAP.md`'s dependency ordering — only when explicitly instructed to start implementation.
 
 ## 11. How Future Claude Sessions Should Work
 

@@ -48,17 +48,29 @@ Status: **no test suite exists yet** — there is no application code to test. T
 - Exchange API responses recorded as fixtures for adapter tests, refreshed deliberately (not silently) when CoinDCX's API changes.
 - No real exchange credentials or real Claude API keys in test configuration — mocked/faked adapters by default; a small, explicitly-marked set of "live sandbox" tests may use real sandbox credentials injected via CI secrets, run separately from the default fast test suite.
 
-## 5. Running Tests (Target — Phase 1)
+## 5. Running Tests (Verified — Phase 2/3)
 
-Exact commands will be finalized with the Phase 1 tooling setup and documented here, expected shape:
 ```
-# Backend
-pytest                     # unit + integration (integration requires docker-compose services up)
-pytest -m unit             # unit only, fast, no infra required
+# Backend (from backend/)
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="sqlite+aiosqlite:///:memory:"
+export JWT_SECRET_KEY="dev-only-do-not-use-in-prod"
+export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+pytest -q                  # 115 tests, all unit + integration, no external network or real DB required
+mypy app                   # clean
+ruff check app tests       # clean
+black --check app tests && isort --check-only app tests
 
-# Frontend
-npm test                   # or pnpm test
+# Frontend (from frontend/)
+npm install
+npm run lint                # next lint — clean
+npx tsc --noEmit            # clean
+npm run build                # production build — succeeds
+npx vitest run               # 9 tests, all passing
 ```
+
+Every backend integration test in `tests/integration/` uses either `MockExchangeProvider`/`MockWebSocketFeed`, `respx`-mocked HTTP, or an in-memory sqlite DB via `tests/conftest.py` fixtures — none require live CoinDCX credentials or a running Postgres/Redis. No `live_sandbox`-marked tests exist yet (would require real CoinDCX sandbox credentials, out of scope without them).
 
 ## 6. CI Enforcement
 
@@ -70,4 +82,4 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-No tests exist yet because no application code exists yet. This document will gain concrete, verified commands and coverage numbers starting with `ROADMAP.md` Phase 1.
+115 backend tests + 9 frontend tests exist and pass (see §5 for commands). Backend line coverage is ~74% overall as of this session, concentrated gaps in `app/exchanges/coindcx/provider.py` (partially covered by `tests/integration/test_coindcx_provider.py`, but not every branch) and `app/services/account_sync_service.py` (covered indirectly via `tests/integration/test_api_auth_and_exchange.py`, not unit-tested directly). No coverage threshold is enforced in CI yet because no CI exists yet (`DEPLOYMENT.md`). `risk/` and `decision_pipeline/` don't exist yet, so the "must cover every rule/branch" bar in §3 doesn't apply to anything yet — it will become binding the moment those packages exist.

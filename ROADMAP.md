@@ -2,7 +2,7 @@
 
 Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, and an Estimated Effort (rough sizing in engineer-weeks for a single senior full-stack engineer working solo; parallelizable across specialists as the team grows). Phases are intentionally sequential where risk demands it (e.g., Risk Engine before Live Trading) and can overlap where independent (e.g., Frontend Dashboard can start once core APIs stabilize, in parallel with Forecasting).
 
-Phase 0 is complete. All others are pending and unstarted.
+Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see below). Phases 2 and 3 are complete. Phases 4–19 are pending and unstarted. See `PROJECT_CONTEXT.md` for the full current-state snapshot and `DECISIONS.md` ADR-009 through ADR-014 for the decisions made while implementing Phases 2/3.
 
 ---
 
@@ -16,48 +16,48 @@ Phase 0 is complete. All others are pending and unstarted.
 
 ---
 
-## Phase 1 — Foundations
+## Phase 1 — Foundations ⚠️ PARTIALLY COMPLETE
 
 - **Objectives:** Stand up the repository skeleton, developer tooling, and the base infrastructure every later phase depends on.
 - **Deliverables:**
-  - Backend/frontend folder scaffolding matching `CLAUDE.md` §6.
-  - `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis).
-  - CI pipeline (GitHub Actions): lint, type-check, unit tests, build, on every PR.
-  - Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
-  - Base database schema + Alembic migrations for `users`, `accounts`, `roles`.
-  - Authentication skeleton: JWT issuance/refresh, password hashing, RBAC scaffolding (`admin`/`trader`/`viewer`).
-  - Structured logging setup (`structlog` or equivalent) wired into FastAPI.
+  - [x] Backend/frontend folder scaffolding matching `CLAUDE.md` §6 (the subset needed so far — `strategies/`, `risk/`, `execution/`, etc. don't exist yet, correctly, since nothing needs them).
+  - [ ] `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis) — **not done**.
+  - [ ] CI pipeline (GitHub Actions) — **not done**.
+  - [x] Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
+  - [x] Base database schema + Alembic migrations for `users`, `accounts` — **minimal subset, no `roles`/`user_roles` table** (see `DECISIONS.md` ADR-011).
+  - [~] Authentication skeleton: JWT issuance done (register/login); refresh-token *consumption* endpoint, password-hash-only (no MFA), **no RBAC scaffolding** — `admin`/`trader`/`viewer` roles don't exist.
+  - [x] Structured logging setup (`structlog`) wired into FastAPI.
 - **Dependencies:** Phase 0.
-- **Acceptance Criteria:** `docker-compose up` brings up a working API that responds to a health-check endpoint, connects to the DB and Redis, and enforces JWT auth on a protected sample route. CI is green on a trivial PR.
-- **Estimated Effort:** 2–3 weeks.
+- **Acceptance Criteria:** Not fully met — no `docker-compose`, no CI. The API does respond to a health-check endpoint and enforces JWT auth on protected routes (verified manually, not via CI).
+- **Estimated Effort:** 2–3 weeks (remaining: CI/CD, docker-compose, RBAC, MFA, pre-commit hooks).
 
 ---
 
-## Phase 2 — Exchange Integration Layer
+## Phase 2 — Exchange Integration Layer ✅ COMPLETE
 
 - **Objectives:** Implement the exchange-agnostic adapter interface and the first concrete CoinDCX adapter.
 - **Deliverables:**
-  - `IExchangeAdapter` interface + shared domain models (`Ticker`, `OrderBook`, `Candle`, `OrderRequest`, `OrderResult`, `AccountBalance`).
-  - `CoinDCXAdapter`: auth (HMAC signing), balance/ticker/orderbook/OHLCV retrieval, order placement/cancellation/status, WebSocket market-data and account-update subscriptions, reconnection/backoff, error mapping.
-  - Adapter factory/registry resolving the active adapter from config.
-  - Encrypted storage and retrieval of exchange API credentials (builds on Phase 1 auth).
-- **Dependencies:** Phase 1.
-- **Acceptance Criteria:** Integration tests against CoinDCX's sandbox/testnet (or recorded fixtures where no sandbox exists) cover balance retrieval, order placement/cancel, and market-data streaming. No CoinDCX-specific code exists outside `exchanges/coindcx/`.
-- **Estimated Effort:** 3 weeks.
+  - [x] `ExchangeProvider` interface (this repo's name for `IExchangeAdapter`) + shared domain models (`Ticker`, `OrderBook`, `Candle`, `Market`, `Trade`, `ExchangeAccount`, `ExchangeBalance`, `ExchangeConnectionStatus`). **Deliberately no `OrderRequest`/`OrderResult`** — no execution capability exists in this codebase at all (`ExecutionInterface` is a sketched, unimplemented, unwired stub).
+  - [x] `CoinDCXProvider`: auth (HMAC signing), balance/ticker/orderbook/OHLCV retrieval, WebSocket market-data subscriptions, reconnection/backoff, error mapping. **No order placement/cancellation/status** — out of scope for this phase by explicit instruction.
+  - [x] Adapter factory/registry (`app/exchanges/registry.py`) resolving the active adapter from config.
+  - [x] Encrypted storage and retrieval of exchange API credentials (envelope encryption, `app/services/credential_vault.py`).
+- **Dependencies:** Phase 1 (partial — sufficient subset was built alongside this phase; see `DECISIONS.md` ADR-011).
+- **Acceptance Criteria:** Integration tests use `respx`-mocked HTTP (no CoinDCX sandbox was available) covering markets/ticker/candles/orderbook/trades retrieval, authenticated account info/balances, and error mapping. No CoinDCX-specific code exists outside `exchanges/coindcx/`.
+- **Estimated Effort:** 3 weeks — actual: this session.
 
 ---
 
-## Phase 3 — Market Data & Storage
+## Phase 3 — Market Data & Storage ✅ COMPLETE
 
 - **Objectives:** Reliable ingestion, normalization, and storage of live and historical market data.
 - **Deliverables:**
-  - Market Data Service consuming the CoinDCX adapter's live feed and persisting normalized ticks/candles to TimescaleDB hypertables.
-  - Historical OHLCV backfill job (on-demand + scheduled).
-  - Redis caching for hot ticker/orderbook snapshots.
-  - Retention/continuous-aggregate policies for multi-timeframe candles.
+  - [x] Market Data Service consuming the CoinDCX adapter's feed (REST + WebSocket) and persisting normalized trades/candles to TimescaleDB-hypertable-ready tables (real TimescaleDB not available in the session sandbox to verify against — conditional hypertable creation is in migration `0001`).
+  - [x] Historical OHLCV backfill job (`app/services/historical_downloader.py`) — on-demand + scheduled + manual + incremental modes, resumable, deduped.
+  - [x] Redis caching for hot ticker/orderbook snapshots (`app/services/cache.py`) — fails soft if Redis is unreachable.
+  - [x] Retention policies for `market_trades`/`ticker_snapshots`/`order_book_snapshots`/`connection_events`. **No continuous aggregates yet** (multi-timeframe candle rollups) — not needed until a consumer requires them.
 - **Dependencies:** Phase 2.
-- **Acceptance Criteria:** Live candles for a configured symbol set are persisted continuously with no gaps under normal operation; a backfill job can populate N months of historical OHLCV on demand; query latency for a 1-year daily-candle range is sub-second.
-- **Estimated Effort:** 2 weeks.
+- **Acceptance Criteria:** Partially verified — the ingestion/backfill/sampling logic is unit- and integration-tested against `MockExchangeProvider` and sqlite; not yet run against a real exchange feed or Postgres+TimescaleDB for a sustained period (no live CoinDCX network access or Postgres instance in the session sandbox).
+- **Estimated Effort:** 2 weeks — actual: this session (combined with Phase 2).
 
 ---
 

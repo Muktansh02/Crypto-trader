@@ -2,7 +2,13 @@
 
 This platform handles real financial credentials and, once Live Trading (`ROADMAP.md` Phase 12) is enabled, real funds. Security is not a late-stage add-on — every phase must satisfy the applicable controls below before it is considered complete.
 
-Status: policy defined; controls will be implemented incrementally starting Phase 1, with a dedicated hardening/audit pass in Phase 17.
+Status: policy defined; controls are implemented incrementally, with a dedicated hardening/audit pass in Phase 17.
+
+### Implementation status (Phase 2/3 — CoinDCX Integration & Market Data)
+
+- **Implemented:** exchange credential envelope encryption (`app/services/credential_vault.py` — per-record Fernet data key, wrapped by a master key that never touches the database), Argon2 password hashing, JWT access/refresh issuance, `mask_secret()` used everywhere a key might otherwise reach a log line or response, credentials verified against CoinDCX *before* being persisted (`AccountSyncService.connect`), no endpoint or code path that places an order, `LIVE_TRADING_ENABLED` hard-clamped `False` in code (not just config), typed exchange errors (`to_public_dict()`) so raw provider payloads never reach API responses, CORS restricted to an explicit allow-list (`CORS_ALLOWED_ORIGINS`, no wildcard default).
+- **Not yet implemented** (tracked in `DECISIONS.md` ADR-011 and `TASKS.md`): RBAC (`admin`/`trader`/`viewer`), MFA, refresh-token rotation/revocation table, rate limiting on `/auth/*` (the CoinDCX-facing rate limiter exists; the platform's own public-facing auth endpoints are not yet self-rate-limited), dependency/secrets scanning in CI (no CI exists yet), `audit_log` table (connection events are logged in `connection_events`, but role/config-change auditing doesn't exist because roles/config-editing don't exist yet).
+- **Known frontend issue:** `npm audit` reports several Next.js advisories whose only fix is the 16.x line (this app is pinned to `14.2.35`, the latest 14.x patch — see `DECISIONS.md` ADR-014). Upgrade before production exposure.
 
 ---
 

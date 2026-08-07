@@ -1,7 +1,6 @@
 # ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
 
-Status: **Planning phase — no application code written yet.**
-This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
+Status: **Exchange Integration Layer (§5) and Market Data (§6) implemented** — see `PROJECT_CONTEXT.md` for the full current-state snapshot and `backend/app/exchanges/`, `backend/app/services/` for the actual code. Everything else below (Strategy Engine onward) remains design-only. This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
 
 ---
 
@@ -114,7 +113,7 @@ Core abstraction: `IExchangeAdapter` (Python `Protocol`/ABC), defined once in `b
 
 All request/response types are exchange-neutral domain models (`OrderRequest`, `Ticker`, `Candle`, etc.), defined once in `backend/app/domain/market.py` and `backend/app/domain/trading.py`. Each adapter translates between exchange-native payloads and these shared models — translation logic never leaks upstream.
 
-**CoinDCX Adapter** (`backend/app/exchanges/coindcx/`) is the first and, for the initial release, only concrete implementation. It handles CoinDCX-specific auth (HMAC signing), REST rate limits, WebSocket reconnection/backoff, and error-code mapping to a shared `ExchangeError` hierarchy.
+**CoinDCX Adapter** (`backend/app/exchanges/coindcx/`) is the first and, for the initial release, only concrete implementation. It handles CoinDCX-specific auth (HMAC signing), REST rate limits, WebSocket reconnection/backoff, and error-code mapping to a shared `ExchangeError` hierarchy. **Implemented** (Phase 2/3 session) — read-only surface only (markets, ticker, candles, order book, trades, account info, balances, connection status); no order-placement method exists on `ExchangeProvider` at all. See `DECISIONS.md` ADR-009 for the CoinDCX-documentation-access caveat affecting the WebSocket layer specifically.
 
 **Adding a new exchange** (future work) means: implement `IExchangeAdapter`, register it in the adapter factory/registry keyed by exchange name, add exchange-specific config schema. No other module changes.
 
@@ -126,6 +125,8 @@ An `ExchangeAdapterFactory` resolves the active adapter(s) from configuration at
 - **Normalization:** All incoming data converted to the shared `Candle`/`Ticker`/`Trade` domain models before persistence — currency pairs, timestamps (UTC, epoch ms), and precision are normalized at the adapter boundary.
 - **Storage:** TimescaleDB hypertables for OHLCV and tick data (efficient time-range queries, retention policies, continuous aggregates for multi-timeframe candles). Redis for hot/last-value caching (current ticker, orderbook snapshot).
 - **Consistency:** A single "market data service" owns writes; all other services read via repository interfaces, never touching exchange APIs directly for data already ingested.
+
+**Implemented** (`backend/app/services/market_data_service.py`, `historical_downloader.py`, `orderbook_manager.py`, `market_health.py`): candles persisted as received; trades persisted per print (deduplicated) with a 90-day retention policy; ticker/order-book sampled to bounded DB write rates with Redis serving the real "current value" (see `DECISIONS.md` ADR-012 for the full sampling/retention design). The historical downloader supports backfill/incremental/scheduled/manual modes, all independently resumable via `ingestion_status`.
 
 ## 7. Strategy Engine
 
