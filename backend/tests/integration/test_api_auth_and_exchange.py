@@ -138,13 +138,16 @@ def test_no_live_order_placement_endpoints_exist(client):
     # /api/v1/signals/*, /api/v1/regimes/*, and /api/v1/backtests/run — these
     # are stateless, in-memory computations only (see
     # tests/security/test_strategy_engine_isolation.py): no DB, no exchange
-    # client, no order/credential access, so they're allowed here too. This
-    # test's job is narrower and still critical: no mutating endpoint may
-    # exist ANYWHERE outside that simulated-only/computation-only allowlist
-    # plus the pre-existing auth/exchange-connection endpoints. In
-    # particular, no path under /api/v1/exchange/* (the only prefix wired to
-    # a real ExchangeReadOnlyClient/CoinDCXProvider) may accept an order. See
-    # also tests/security/test_no_live_execution.py for the engine-level proof.
+    # client, no order/credential access, so they're allowed here too. The
+    # Forecasting layer's POST /api/v1/forecasting/forecast reads already-
+    # stored candles and runs a model — no order/credential/exchange access
+    # either (see tests/security/test_forecasting_isolation.py). This test's
+    # job is narrower and still critical: no mutating endpoint may exist
+    # ANYWHERE outside that simulated-only/computation-only allowlist plus
+    # the pre-existing auth/exchange-connection endpoints. In particular, no
+    # path under /api/v1/exchange/* (the only prefix wired to a real
+    # ExchangeReadOnlyClient/CoinDCXProvider) may accept an order. See also
+    # tests/security/test_no_live_execution.py for the engine-level proof.
     openapi = client.get("/openapi.json").json()
     paths = openapi["paths"]
     mutating_methods = {"post", "put", "patch"}
@@ -160,6 +163,7 @@ def test_no_live_order_placement_endpoints_exist(client):
         "/api/v1/replay/",
         "/api/v1/signals/",
         "/api/v1/regimes/",
+        "/api/v1/forecasting/",
     )
 
     for path, methods in paths.items():

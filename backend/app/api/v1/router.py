@@ -8,6 +8,7 @@ from app.api.v1 import (
     backtests,
     demo,
     exchange,
+    forecasting_routes,
     health,
     markets,
     replay,
@@ -24,3 +25,4 @@ api_router.include_router(demo.router)
 api_router.include_router(backtests.router)
 api_router.include_router(replay.router)
 api_router.include_router(strategy_routes.router)
+api_router.include_router(forecasting_routes.router)

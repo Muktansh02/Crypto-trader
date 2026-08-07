@@ -21,6 +21,7 @@ from app.db.base import Base, make_engine, make_session_factory
 from app.domain.errors import ExchangeError
 from app.exchanges.base import ExchangeReadOnlyClient
 from app.exchanges.coindcx.provider import CoinDCXProvider
+from app.forecasting.service import ForecastingService
 from app.services.account_sync_service import AccountSyncService
 from app.services.backtest_service import BacktestService
 from app.services.credential_vault import CredentialVault
@@ -67,6 +68,14 @@ async def lifespan(app: FastAPI):
     app.state.demo_account_service = DemoAccountService(market_client)
     app.state.backtest_service = BacktestService()
     app.state.replay_service = ReplayService(app.state.demo_account_service)
+
+    # Phase 8 — Forecasting. `ForecastingService` only wires the model
+    # registry/cache/health tracker together at construction time; it does
+    # not load any model weights until the first `/forecasting/forecast`
+    # request for that model_id (registry.py's lazy-singleton pattern) —
+    # startup stays fast even though chronos-forecasting/torch are heavy
+    # dependencies.
+    app.state.forecasting_service = ForecastingService()
 
     logger.info("app_startup", live_trading_enabled=settings.live_trading_enabled)
     try:

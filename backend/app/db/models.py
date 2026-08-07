@@ -23,7 +23,9 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -625,3 +627,72 @@ class ExecutionEvent(Base):
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
 
     __table_args__ = (Index("ix_execution_events_account_time", "account_id", "time"),)
+
+
+class ForecastRecord(Base):
+    """Persisted `app.forecasting.schema.Forecast` (Phase 8 — Forecasting).
+    `steps`/`warnings` are stored as compact JSON (a handful of
+    (timestamp, value, interval) tuples per forecast, not a raw tensor —
+    task spec §"Forecast Storage": "Do NOT unnecessarily store huge raw
+    tensors"). Reproducibility metadata (model/library versions, feature
+    version, input timestamp) is column-level so it's queryable without
+    parsing JSON."""
+
+    __tablename__ = "forecasts"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    forecast_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    market: Mapped[str] = mapped_column(String(50), nullable=False)
+    generated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    horizon: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+
+    model_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    model_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    model_library_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    feature_version: Mapped[str] = mapped_column(String(20), default="v1")
+
+    input_data_timestamp: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    inference_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    expected_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    direction: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    uncertainty_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_forecasts_market_generated_at", "market", "generated_at"),
+        Index("ix_forecasts_model_id", "model_id"),
+    )
+
+
+class ForecastEvaluation(Base):
+    """Realized-outcome comparison for a stored forecast, recorded once the
+    target time has actually passed (task spec §"Forecast Visualization":
+    "Actual future price after it becomes available"). Never fabricated
+    before the outcome is known — see `app/forecasting/evaluation.py`."""
+
+    __tablename__ = "forecast_evaluations"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    forecast_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("forecasts.forecast_id", ondelete="CASCADE"), nullable=False
+    )
+    evaluated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+    target_time: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    predicted_value: Mapped[float] = mapped_column(Float, nullable=False)
+    actual_value: Mapped[float] = mapped_column(Float, nullable=False)
+    absolute_error: Mapped[float] = mapped_column(Float, nullable=False)
+    direction_correct: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    within_prediction_interval: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+    __table_args__ = (Index("ix_forecast_evaluations_forecast_id", "forecast_id"),)
