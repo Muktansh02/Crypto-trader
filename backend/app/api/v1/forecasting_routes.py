@@ -96,6 +96,7 @@ async def recent_forecasts(
             "status": row.status,
             "model_id": row.model_id,
             "model_version": row.model_version,
+            "last_observed_value": row.last_observed_value,
             "expected_return_pct": row.expected_return_pct,
             "direction": row.direction,
             "uncertainty_score": row.uncertainty_score,

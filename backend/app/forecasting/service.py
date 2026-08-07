@@ -11,6 +11,7 @@ never fetched live from CoinDCX mid-forecast. See `security_guard.py`.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +46,17 @@ class ModelUnavailableError(Exception):
     but couldn't load"."""
 
 
+# Model loading (a cold Chronos-Bolt initialize() downloads/reads weights)
+# and inference are both blocking, CPU-bound-or-I/O-bound calls — never
+# awaited natively. Run them in a worker thread (asyncio.to_thread) so a
+# slow/hung model doesn't stall the event loop for every other request,
+# and bound the whole thing with a timeout so a network-blocked
+# environment fails the *request* cleanly even if some inner call ignores
+# HF_HUB_DOWNLOAD_TIMEOUT (chronos_model.py sets that too, as a second
+# layer of defense — see its own module for why).
+_MODEL_CALL_TIMEOUT_SECONDS = 30.0
+
+
 class ForecastingService:
     def __init__(
         self,
@@ -71,7 +83,12 @@ class ForecastingService:
         persist: bool = True,
     ) -> Forecast:
         try:
-            model = self._registry.get(model_id)
+            model = await self._call_with_timeout(self._registry.get, model_id)
+        except TimeoutError as exc:
+            raise ModelUnavailableError(
+                f"model {model_id!r} did not become ready within "
+                f"{_MODEL_CALL_TIMEOUT_SECONDS}s (load timed out)"
+            ) from exc
         except RuntimeError as exc:
             raise ModelUnavailableError(str(exc)) from exc
         resolved_model_id = model.metadata().model_id
@@ -109,17 +126,36 @@ class ForecastingService:
             return cached
 
         try:
-            model.validate_input(window, horizon)
+            await self._call_with_timeout(model.validate_input, window, horizon)
         except ForecastValidationError as exc:
             self._health.record_data_validation_failure(resolved_model_id)
             forecast = _rejected_forecast(market, horizon, model.metadata(), str(exc))
             if persist:
                 await self._persist(session, forecast)
             return forecast
+        except TimeoutError as exc:
+            raise ModelUnavailableError(
+                f"model {resolved_model_id!r} validate_input timed out after "
+                f"{_MODEL_CALL_TIMEOUT_SECONDS}s"
+            ) from exc
 
-        prepared = model.prepare_input(window)
         try:
-            forecast = model.forecast(prepared, market=market, horizon=horizon)
+            prepared = await self._call_with_timeout(model.prepare_input, window)
+            forecast = await self._call_with_timeout(
+                model.forecast, prepared, market=market, horizon=horizon
+            )
+        except TimeoutError:
+            self._health.record_forecast_failure(resolved_model_id, "inference timed out")
+            forecast = Forecast(
+                market=market,
+                horizon=horizon,
+                status=ForecastStatus.ERROR,
+                model=model.metadata(),
+                warnings=(f"inference timed out after {_MODEL_CALL_TIMEOUT_SECONDS}s",),
+            )
+            if persist:
+                await self._persist(session, forecast)
+            return forecast
         except Exception as exc:  # noqa: BLE001 - convert to a reported ERROR forecast, not a crash
             self._health.record_forecast_failure(resolved_model_id, str(exc))
             forecast = Forecast(
@@ -145,6 +181,17 @@ class ForecastingService:
     async def _persist(session: AsyncSession, forecast: Forecast) -> None:
         await storage.save_forecast(session, forecast)
         await session.commit()
+
+    @staticmethod
+    async def _call_with_timeout(fn, *args, **kwargs):
+        """Run a blocking `ForecastModel`/`ForecastModelRegistry` call in a
+        worker thread, off the event loop, bounded by
+        `_MODEL_CALL_TIMEOUT_SECONDS`. Raises `TimeoutError` on expiry —
+        callers translate that into a domain-specific error rather than
+        letting a hung model wedge an API request forever."""
+        return await asyncio.wait_for(
+            asyncio.to_thread(fn, *args, **kwargs), timeout=_MODEL_CALL_TIMEOUT_SECONDS
+        )
 
     def health_snapshot(self) -> dict[str, dict[str, object]]:
         return self._registry.health_snapshot()

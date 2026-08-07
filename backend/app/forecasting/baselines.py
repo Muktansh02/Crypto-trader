@@ -191,6 +191,7 @@ def build_point_forecast(
         horizon=horizon,
         status=ForecastStatus.SUCCESS,
         steps=steps,
+        last_observed_value=last_close,
         expected_return_pct=expected_return_pct,
         direction=direction,
         uncertainty_score=None,

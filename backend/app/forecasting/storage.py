@@ -26,6 +26,7 @@ async def save_forecast(session: AsyncSession, forecast: Forecast) -> ForecastRe
         feature_version=forecast.feature_version,
         input_data_timestamp=forecast.input_data_timestamp,
         inference_latency_ms=forecast.inference_latency_ms,
+        last_observed_value=forecast.last_observed_value,
         expected_return_pct=forecast.expected_return_pct,
         direction=forecast.direction.value if forecast.direction else None,
         uncertainty_score=forecast.uncertainty_score,

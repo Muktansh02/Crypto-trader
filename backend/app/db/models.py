@@ -656,6 +656,7 @@ class ForecastRecord(Base):
         DateTime(timezone=True), nullable=True
     )
     inference_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_observed_value: Mapped[float | None] = mapped_column(Float, nullable=True)
     expected_return_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     direction: Mapped[str | None] = mapped_column(String(10), nullable=True)
     uncertainty_score: Mapped[float | None] = mapped_column(Float, nullable=True)

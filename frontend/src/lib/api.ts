@@ -488,3 +488,122 @@ export async function advanceReplaySession(
     body: JSON.stringify(bars ? { bars } : {}),
   });
 }
+
+// --- Forecasting (Phase 8) -----------------------------------------------
+//
+// Talks to /api/v1/forecasting/*. The forecasting layer is an information
+// source only — see CLAUDE.md's Phase 8 section and docs/model-selection.md.
+// It never places an order; nothing here writes to a demo account.
+
+export interface ForecastModelHealth {
+  model_id: string;
+  loaded: boolean;
+  healthy: boolean;
+  last_inference_at: string | null;
+  last_inference_latency_ms: number | null;
+  forecast_count: number;
+  failed_forecast_count: number;
+  data_validation_failure_count: number;
+  error_count: number;
+  last_error: string | null;
+}
+
+export interface ListForecastModelsResponse {
+  available_model_ids: string[];
+  health: Record<string, ForecastModelHealth>;
+}
+
+export async function listForecastModels(): Promise<ListForecastModelsResponse> {
+  return request("/forecasting/models");
+}
+
+export type ForecastHorizon = "5m" | "15m" | "30m" | "1h" | "4h" | "1d";
+export type ForecastDirection = "up" | "down" | "flat";
+export type ForecastStatus =
+  | "success"
+  | "rejected_data_quality"
+  | "rejected_unsupported_horizon"
+  | "error";
+
+export interface PredictionInterval {
+  quantile_low: number;
+  quantile_high: number;
+  lower: number;
+  upper: number;
+  is_model_native: boolean;
+}
+
+export interface ForecastStep {
+  step_index: number;
+  target_time: string;
+  predicted_value: number;
+  interval: PredictionInterval | null;
+}
+
+export interface ForecastMetadata {
+  model_id: string;
+  model_version: string;
+  model_library_version: string;
+  supported_horizons: ForecastHorizon[];
+  provides_quantiles: boolean;
+  provides_direction_probability: boolean;
+  is_baseline: boolean;
+  required_context_length: number;
+  hardware: string;
+}
+
+export interface Forecast {
+  forecast_id: string;
+  market: string;
+  generated_at: string;
+  horizon: ForecastHorizon;
+  status: ForecastStatus;
+  steps: ForecastStep[];
+  last_observed_value: number | null;
+  expected_return_pct: number | null;
+  direction: ForecastDirection | null;
+  uncertainty_score: number | null;
+  model: ForecastMetadata;
+  input_data_timestamp: string | null;
+  feature_version: string;
+  inference_latency_ms: number | null;
+  warnings: string[];
+}
+
+export interface GenerateForecastInput {
+  market: string;
+  exchange?: string;
+  interval?: string;
+  horizon?: ForecastHorizon;
+  model_id?: string;
+  context_candles?: number;
+  as_of?: string;
+}
+
+export async function generateForecast(input: GenerateForecastInput): Promise<Forecast> {
+  return request("/forecasting/forecast", { method: "POST", body: JSON.stringify(input) });
+}
+
+export interface RecentForecastRow {
+  forecast_id: string;
+  market: string;
+  generated_at: string;
+  horizon: ForecastHorizon;
+  status: ForecastStatus;
+  model_id: string;
+  model_version: string;
+  last_observed_value: number | null;
+  expected_return_pct: number | null;
+  direction: ForecastDirection | null;
+  uncertainty_score: number | null;
+  inference_latency_ms: number | null;
+  steps: ForecastStep[];
+  warnings: string[];
+}
+
+export async function getRecentForecasts(
+  market: string,
+  limit = 20
+): Promise<RecentForecastRow[]> {
+  return request(`/forecasting/forecasts/${encodeURIComponent(market)}?limit=${limit}`);
+}

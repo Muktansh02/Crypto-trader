@@ -36,6 +36,12 @@ from app.strategies.market_types import MarketDataWindow
 MODEL_ID = "chronos-bolt-small"
 MODEL_VERSION = "amazon/chronos-bolt-small"
 _HF_REPO = "amazon/chronos-bolt-small"
+# huggingface_hub's default download timeout is effectively unbounded in a
+# network-blocked environment (it retries rather than failing fast). A
+# blocked/unreachable huggingface.co — this session's own sandbox, per
+# docs/model-selection.md §9 — would otherwise hang a forecast request
+# indefinitely instead of surfacing the clean RuntimeError below.
+_HF_DOWNLOAD_TIMEOUT_SECONDS = "15"
 
 _SUPPORTED_HORIZONS: tuple[ForecastHorizon, ...] = (
     ForecastHorizon.M5,
@@ -68,6 +74,10 @@ class ChronosBoltForecastModel(ForecastModel):
                 "chronos-forecasting is not installed; see docs/model-selection.md "
                 "for the pinned version and install instructions"
             ) from exc
+
+        import os
+
+        os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", _HF_DOWNLOAD_TIMEOUT_SECONDS)
 
         self._library_version = getattr(chronos, "__version__", "unknown")
         try:
@@ -172,6 +182,7 @@ class ChronosBoltForecastModel(ForecastModel):
             horizon=horizon,
             status=ForecastStatus.SUCCESS,
             steps=forecast_steps,
+            last_observed_value=last_close,
             expected_return_pct=expected_return_pct,
             direction=direction,
             uncertainty_score=uncertainty_score,

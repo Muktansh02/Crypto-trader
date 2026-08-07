@@ -4,7 +4,8 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Crypto Trader — Demo Trading",
-  description: "Phase 5: Demo Trading Engine, Market Replay & Backtesting Foundation.",
+  description:
+    "Demo Trading Engine, Market Replay, Backtesting, Strategy Engine & Forecasting.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -26,6 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </Link>
               <Link href="/demo/backtests" className="hover:text-white">
                 Backtests
+              </Link>
+              <Link href="/forecasting" className="hover:text-white">
+                Forecasting
               </Link>
             </nav>
           </header>

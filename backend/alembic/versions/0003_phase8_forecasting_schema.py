@@ -34,6 +34,7 @@ def upgrade() -> None:
         sa.Column("feature_version", sa.String(20), nullable=False),
         sa.Column("input_data_timestamp", sa.DateTime(timezone=True), nullable=True),
         sa.Column("inference_latency_ms", sa.Float(), nullable=True),
+        sa.Column("last_observed_value", sa.Float(), nullable=True),
         sa.Column("expected_return_pct", sa.Float(), nullable=True),
         sa.Column("direction", sa.String(10), nullable=True),
         sa.Column("uncertainty_score", sa.Float(), nullable=True),

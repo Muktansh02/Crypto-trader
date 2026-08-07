@@ -146,6 +146,7 @@ class Forecast(BaseModel):
     status: ForecastStatus
 
     steps: tuple[ForecastStep, ...] = ()
+    last_observed_value: float | None = None
     expected_return_pct: float | None = None
     direction: ForecastDirection | None = None
     uncertainty_score: float | None = None

@@ -144,6 +144,47 @@ async def test_generate_forecast_raises_model_unavailable_for_unloadable_model(s
 
 
 @pytest.mark.asyncio
+async def test_generate_forecast_raises_model_unavailable_when_load_hangs(
+    session_factory, monkeypatch
+):
+    """A model whose `initialize()` never returns (e.g. a network-blocked
+    Hugging Face Hub download that ignores its own timeout) must not hang
+    the API request forever — ForecastingService bounds every blocking
+    model call with `_MODEL_CALL_TIMEOUT_SECONDS`."""
+    import time
+
+    from app.forecasting import service as service_module
+
+    monkeypatch.setattr(service_module, "_MODEL_CALL_TIMEOUT_SECONDS", 0.05)
+    _, end = await _seed_candles(session_factory)
+
+    def _hanging_factory():
+        class _Hangs(BaselineForecastModel):
+            def initialize(self):
+                time.sleep(5)
+
+        return _Hangs("naive")
+
+    registry = ForecastModelRegistry()
+    registry.register("hangs-model", _hanging_factory)
+    service = ForecastingService(registry=registry)
+
+    async with session_factory() as session:
+        from app.domain.market import CandleInterval
+
+        with pytest.raises(ModelUnavailableError, match="timed out"):
+            await service.generate_forecast(
+                session,
+                market="BTC-USDT",
+                exchange="mock",
+                interval=CandleInterval.ONE_HOUR,
+                horizon=ForecastHorizon.H1,
+                model_id="hangs-model",
+                as_of=end - dt.timedelta(hours=1),
+            )
+
+
+@pytest.mark.asyncio
 async def test_generate_forecast_rejected_data_quality_still_persisted(session_factory):
     # "drift" needs >= 2 candles (BaselineForecastModel.validate_input);
     # seeding exactly 1 guarantees INSUFFICIENT_HISTORY rather than success.
