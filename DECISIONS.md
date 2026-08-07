@@ -6,6 +6,13 @@ Format per entry: **Context → Decision → Consequences → Status**.
 
 ---
 
+## ADR-009: Strategy & Signal Intelligence Engine built standalone, ahead of Phases 1–3
+
+- **Context:** A task requested implementing a "Phase 6 — Strategy & Signal Intelligence Engine" with a scope (modular strategy framework, feature pipeline, regime detection, 5 reference strategies, ensemble aggregation, signal filters, backtest integration) that corresponds to this repository's own `ROADMAP.md` Phase 4 (plus slices of Phases 7/10/13), not its Phase 6. At the time, only Phase 0 (planning docs) was complete — Phases 1–3 (Foundations, Exchange Integration, Market Data) did not exist, and `CLAUDE.md` §7 states phases must not start before their dependencies are done.
+- **Decision:** Build the engine as a self-contained Python package (`backend/app/{domain,strategies,api}`) with **no database, no exchange adapter, no auth, and no live data feed** — it consumes `MarketDataWindow`/candles handed to it directly and returns `Signal`s, nothing more. A lightweight, scope-limited backtest runner and an unauthenticated in-process API layer were added so the engine is genuinely exercisable end-to-end, but both are explicitly documented as not the real Phase 6 (Execution/Demo) or Phase 7 (Backtesting Engine) deliverables. See `docs/strategy-engine.md` §0 for the full accounting.
+- **Consequences:** The engine is real, tested (122 tests: unit/integration/security, including automated look-ahead and safety checks) and reusable once Phases 1–3, 5, 7, and 10 land — its domain models, no-look-ahead windowing, and cost-aware backtest loop are designed to be adopted rather than replaced. But it must not be mistaken for a working Phase 4 in `ROADMAP.md`/`TASKS.md` terms: those phase entries stay `[ ]` until real market-data ingestion, DB-backed strategy configuration, and exchange integration exist. Any session picking this up next should re-read `docs/strategy-engine.md` §0 before assuming more is done than actually is.
+- **Status:** Accepted.
+
 ## ADR-008: Frontend framework — React + Next.js + TypeScript
 
 - **Context:** Need a dashboard covering trading blotters, portfolio views, strategy config, backtest UI, and real-time updates. Team familiarity and ecosystem maturity for charting/real-time UI matter.

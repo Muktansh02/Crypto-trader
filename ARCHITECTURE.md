@@ -134,6 +134,8 @@ An `ExchangeAdapterFactory` resolves the active adapter(s) from configuration at
 - Strategies are configuration-driven (parameters stored in DB, versioned) so the same code can back multiple tuned strategy instances.
 - Strategies never place orders directly — they only emit `StrategySignal`s consumed by the Decision Pipeline.
 
+**Implementation status:** a self-contained, DB/exchange-independent implementation of this section exists at `backend/app/{domain,strategies,api}` — `IStrategy`, the indicator library, 5 reference strategies, regime detection, signal ensemble/filters, and a scope-limited backtest runner. It does not yet have DB-backed config storage (in-memory `StrategyConfig` only) or per-timeframe caching across strategy instances. Full detail: `docs/strategy-engine.md`. This does not change the phase dependency ordering in `ROADMAP.md` — Phases 1–3 are still prerequisites for wiring this into a running system.
+
 ## 8. Forecasting Engine
 
 - Houses **pre-trained** forecasting models (e.g., gradient-boosted trees or sequence models such as LSTM/Temporal Fusion Transformer) that output a directional/price forecast with a confidence interval over a defined horizon.

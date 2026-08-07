@@ -25,6 +25,27 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
+## Strategy & Signal Intelligence Engine (standalone module — see `docs/strategy-engine.md`)
+
+Built under a task-supplied "Phase 6" label that does not match this file's phase numbering (see note on Phase 4 below and `DECISIONS.md` ADR-009). Tracked here separately since it doesn't cleanly satisfy any single phase's acceptance criteria as written.
+
+- [x] `IStrategy` interface, `ParameterSpec`/`StrategyConfig` (typed, versioned, in-memory), strategy registry
+- [x] Causal indicator library (SMA/EMA/RSI/MACD/ATR/Bollinger/ADX/ROC/Momentum/VWAP) with explicit warm-up/`NOT_READY` handling
+- [x] Look-ahead-safe feature pipeline + Data Quality Gate
+- [x] Deterministic market-regime detector
+- [x] 5 reference strategies (trend-following, momentum, mean-reversion, breakout, DCA)
+- [x] Signal ensemble/aggregator (5 methods, conflict-safe, defaults to HOLD)
+- [x] Signal filter chain (confidence/RR/liquidity/volatility/cooldown/dedup/regime/position)
+- [x] Scope-limited no-look-ahead backtest runner + transaction costs + benchmarks + metrics
+- [x] Static import-boundary safety guard + CRITICAL SAFETY TEST
+- [x] Unauthenticated in-process API layer (strategies/signals/regimes/backtests)
+- [x] 122 tests (unit/integration/security); `ruff`/`black`/`isort`/`mypy --strict` clean
+- [ ] DB-backed strategy config persistence (needs Phase 1)
+- [ ] Wiring to real exchange/market-data (needs Phases 2–3)
+- [ ] Auth on the API layer (needs Phase 1)
+- [ ] Full (vectorized + event-driven, job-persisted) Backtesting Engine (needs Phase 7 proper)
+- [ ] Market Regime Visualization / Strategy Comparison / Signal Explorer frontend (needs Phase 14)
+
 ## Phase 1 — Foundations (not started)
 
 - [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
@@ -70,16 +91,18 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [ ] Tests: ingestion correctness, backfill completeness, query performance
 - [ ] Update `DATABASE.md`, `CHANGELOG.md`
 
-## Phase 4 — Strategy Engine & Technical Indicators (not started)
+## Phase 4 — Strategy Engine & Technical Indicators (blocked on Phases 1–3; logic largely prototyped standalone)
 
-- [ ] Define `IStrategy` interface and `StrategySignal` model
-- [ ] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators
-- [ ] Per-timeframe indicator caching
-- [ ] Reference strategy #1 (trend-following)
-- [ ] Reference strategy #2 (mean-reversion)
-- [ ] Strategy configuration storage (DB-backed, versioned)
-- [ ] Tests against known fixture windows
-- [ ] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+Note: the "Strategy & Signal Intelligence Engine" section above already implements the `IStrategy` interface, indicator library, and 5 reference strategies (more than the 2 required here) as a standalone module with in-memory config. This phase is still "not started" in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed persistence and real market-data wiring — but the core logic does not need to be rewritten, only integrated, when Phases 1–3 land.
+
+- [x] Define `IStrategy` interface and `StrategySignal` (`Signal`) model — done standalone, see above
+- [x] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators — done standalone, see above
+- [ ] Per-timeframe indicator caching (not implemented — each `compute_features` call recomputes)
+- [x] Reference strategy #1 (trend-following) — done standalone
+- [x] Reference strategy #2 (mean-reversion) — done standalone (plus momentum, breakout, DCA)
+- [ ] Strategy configuration storage (DB-backed, versioned) — needs Phase 1
+- [x] Tests against known fixture windows — done standalone (122 tests)
+- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version
 
 ## Phase 5 — Risk Engine (not started)
 

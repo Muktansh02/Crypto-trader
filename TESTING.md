@@ -48,11 +48,25 @@ Status: **no test suite exists yet** — there is no application code to test. T
 - Exchange API responses recorded as fixtures for adapter tests, refreshed deliberately (not silently) when CoinDCX's API changes.
 - No real exchange credentials or real Claude API keys in test configuration — mocked/faked adapters by default; a small, explicitly-marked set of "live sandbox" tests may use real sandbox credentials injected via CI secrets, run separately from the default fast test suite.
 
-## 5. Running Tests (Target — Phase 1)
+## 5. Running Tests
 
-Exact commands will be finalized with the Phase 1 tooling setup and documented here, expected shape:
+**Strategy & Signal Intelligence Engine (implemented today, see `docs/strategy-engine.md`):**
 ```
-# Backend
+cd backend
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+
+pytest -q                  # 122 tests: tests/unit, tests/integration, tests/security — no infra required
+ruff check app tests       # lint
+black --check app tests    # format check
+isort --check-only app tests
+mypy app                   # strict type check (app/ only; tests/ excluded per pyproject.toml)
+```
+This module has no DB/exchange dependency, so every test above runs with no external services.
+
+**Everything else (Target — Phase 1):** exact commands will be finalized with the Phase 1 tooling setup, expected shape:
+```
+# Backend (once Phase 1+ adds DB/exchange-dependent code)
 pytest                     # unit + integration (integration requires docker-compose services up)
 pytest -m unit             # unit only, fast, no infra required
 
@@ -70,4 +84,4 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-No tests exist yet because no application code exists yet. This document will gain concrete, verified commands and coverage numbers starting with `ROADMAP.md` Phase 1.
+The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials. `ruff`, `black`, and `mypy --strict` are all clean over `app/`. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside this module since no other application code exists yet.

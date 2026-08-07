@@ -45,16 +45,21 @@ Status: **no endpoints implemented yet.** This document defines the API conventi
 | GET | `/api/v1/market/ticker/{symbol}` | Current ticker snapshot | viewer |
 | WS | `market.ticks.{symbol}` (via `/api/v1/ws`) | Live tick stream subscription | viewer |
 
-## 5. Strategies (Planned — Phase 4)
+## 5. Strategies (Partially Implemented — see note)
 
-| Method | Path | Description | Min Role |
-|---|---|---|---|
-| GET | `/api/v1/strategies` | List strategies | viewer |
-| POST | `/api/v1/strategies` | Create a strategy (draft status) | trader |
-| GET | `/api/v1/strategies/{id}` | Strategy detail + active config | viewer |
-| PUT | `/api/v1/strategies/{id}/config` | Update parameters (creates new `strategy_configs` version) | trader |
-| POST | `/api/v1/strategies/{id}/enable` | Enable in a given mode (demo/forward_test/live) | trader (live requires MFA step-up) |
-| POST | `/api/v1/strategies/{id}/disable` | Disable | trader |
+**Status note:** `GET /api/v1/strategies`, `GET /api/v1/strategies/{id}`, `POST /api/v1/signals/generate`, `POST /api/v1/regimes/detect`, and `POST /api/v1/backtests/run` are implemented today in `backend/app/api/v1/router.py`, but **unauthenticated and without persistence** — candles are supplied in the request body per call, there is no `strategy_configs` DB table yet, and Min Role below is aspirational (not enforced) until Phase 1 auth exists. See `docs/strategy-engine.md` §13 for exact request/response shapes. The remaining rows are still Planned.
+
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| GET | `/api/v1/strategies` | List registered strategies + parameter schemas | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/strategies/{id}` | Strategy detail (params, timeframes, preferred regimes) | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/strategies` | Create a strategy (draft status) | trader | Planned |
+| PUT | `/api/v1/strategies/{id}/config` | Update parameters (creates new `strategy_configs` version) | trader | Planned |
+| POST | `/api/v1/strategies/{id}/enable` | Enable in a given mode (demo/forward_test/live) | trader (live requires MFA step-up) | Planned |
+| POST | `/api/v1/strategies/{id}/disable` | Disable | trader | Planned |
+| POST | `/api/v1/signals/generate?strategy_id=...` | Generate one signal from supplied candles | trader | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/regimes/detect` | Detect market regime from supplied candles | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/backtests/run?strategy_id=...` | Run the scope-limited backtest runner over supplied candles | trader | **Implemented** (in-memory, no auth; not the full Phase 7 Backtesting Engine) |
 
 ## 6. Risk Configuration (Planned — Phase 5)
 

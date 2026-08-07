@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Node / frontend (future)
+node_modules/
+
+# Env files
+.env
+.env.local
+
+# OS
+.DS_Store
