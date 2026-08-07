@@ -53,7 +53,7 @@ Current and historical position state per account+symbol. `id`, `account_id`, `s
 ### `decisions` (Decision Audit Log)
 Immutable, append-only record of every `TradeDecision` produced by the pipeline, whether or not it resulted in an order (`ARCHITECTURE.md` §9.5). `id`, `strategy_id`, `mode`, `symbol`, `timestamp`, `aggregated_action`, `aggregated_confidence`, `contributing_signals` (`jsonb` — strategy signals, forecast, advisory opinion, each with source + verdict), `risk_evaluation` (`jsonb` — rule-by-rule outcome), `resulting_order_id` (nullable), `created_at`. No updates or deletes permitted at the application layer — enforced via a DB-level rule/trigger once implemented.
 
-### `forecasts`
+### `forecasts` — **Implemented, see §3.3** (this planning-stage sketch is superseded by the actual `forecasts` table below; kept here only as the original design note)
 Persisted forecasting-model outputs for audit/backtesting reproducibility. `id`, `model_name`, `model_version`, `symbol`, `horizon`, `predicted_at`, `forecast_value`, `confidence_interval`, `created_at`.
 
 ### `advisory_opinions`
@@ -127,6 +127,14 @@ Play/pause/speed-controlled replay session state, persisted so a session survive
 ### `execution_events`
 Append-only execution/audit event log — durable counterpart to the in-process `EventBus` (`backend/app/events/bus.py`), which only lives for the duration of one request. `id`, `time`, `account_id` (FK, nullable), `backtest_id` (FK, nullable), `event_type`, `payload` (json).
 
+## 3.3 Implemented (Phase 8 in repo `ROADMAP.md` terms — Forecasting)
+
+### `forecasts`
+Persisted `app.forecasting.schema.Forecast` output (migration `0003`). `id`, `forecast_id` (string UUID, unique — matches the in-process `Forecast.forecast_id`), `market`, `generated_at`, `horizon`, `status` (`success`/`rejected_data_quality`/`rejected_unsupported_horizon`/`error`), `model_id`, `model_version`, `model_library_version`, `feature_version`, `input_data_timestamp`, `inference_latency_ms`, `last_observed_value`, `expected_return_pct`, `direction`, `uncertainty_score`, `steps` (json — a handful of `{step_index, target_time, predicted_value, interval}` entries, never a raw tensor per the task spec's "Do NOT unnecessarily store huge raw tensors"), `warnings` (json), `created_at`. Indexed on `(market, generated_at)` and `model_id`.
+
+### `forecast_evaluations`
+Realized-outcome comparison for a stored forecast, recorded once the target time has actually passed — never fabricated before the outcome is known. `id`, `forecast_id` (FK → `forecasts.forecast_id`, cascade delete), `evaluated_at`, `target_time`, `predicted_value`, `actual_value`, `absolute_error`, `direction_correct` (nullable bool), `within_prediction_interval` (nullable bool). Indexed on `forecast_id`.
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
 ### `candles` (Implemented)
@@ -183,4 +191,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Both verified against sqlite in the test suite (`0002` upgrade/downgrade/upgrade round-trip also verified manually this session); neither has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3. This document will be updated further as later phases implement the remaining schema.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Migration `0003` (`backend/alembic/versions/0003_phase8_forecasting_schema.py`) implements the Forecasting schema (§3.3). All three verified against sqlite in the test suite (`0002`/`0003` upgrade/downgrade/upgrade round-trips also verified manually); none has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3 (`forecasts`/`forecast_evaluations` are now implemented, see §3.3 — the planning-stage sketch under §3 is superseded). This document will be updated further as later phases implement the remaining schema.

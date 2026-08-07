@@ -4,6 +4,27 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Added — 2026-08-07 (Phase 8 — Forecasting Models; external task spec "Phase 7")
+
+Pre-trained time-series forecasting layer (`backend/app/forecasting/`) as an information source alongside the Strategy Engine — never a trade trigger, never able to bypass the strategy/signal layer, execution, or credentials. Full research and model-selection rationale in `docs/model-selection.md`; architecture decisions in `DECISIONS.md` ADR-026 through ADR-029.
+
+- **Selected model**: `amazon/chronos-bolt-small` (48M params, Apache-2.0) via `chronos-forecasting`, CPU-only, kept as an *optional* dependency (`pyproject.toml [forecasting]` extra) since nothing else in the layer needs `torch`. Chosen over Chronos-2/TimesFM/Lag-Llama primarily on Amazon's documented CPU-latency benchmarks; TimeGPT excluded as a paid API.
+- **Baselines**: naive, drift, moving-average, SES — the mandatory comparison points, implemented as plain deterministic functions and also selectable as `ForecastModel`s.
+- **Core**: `ForecastModel` adapter interface, standardized `Forecast` object (prediction/interval/uncertainty/direction/confidence kept explicitly distinct), look-ahead-safe input pipeline (built on the Strategy Engine's own `MarketDataWindow`), lazy-loading model registry, TTL inference cache, per-model health tracking, optional disabled-by-default calibration (never fine-tuning), forecast accuracy metrics (MAE/RMSE/MAPE/sMAPE/MASE/directional accuracy/precision/recall/PI coverage).
+- **Strategy Engine integration**: `ForecastAwareStrategy` — can only downgrade an existing signal to HOLD, never originate or upgrade one; `run_incremental_value_test` reuses the Strategy Engine's own no-look-ahead backtest runner to compare strategy-only vs. strategy+forecast over identical candles.
+- **Persistence**: `forecasts`/`forecast_evaluations` tables (migration `0003`).
+- **API**: `/api/v1/forecasting/{models,forecast,forecasts/{market},health}`.
+- **Frontend**: `/forecasting` dashboard — model/market/horizon selector, current price/direction/expected-return/uncertainty tiles, a custom SVG chart (dashed prediction line + shaded interval band, explicitly labeled as prediction, never drawn as realized history), predicted-steps/model-health/recent-forecasts tables.
+- **Safety**: `tests/security/test_forecasting_isolation.py` — no forbidden imports, `Forecast` is frozen inert data, no credential-shaped fields, `ForecastAwareStrategy.generate_signal` statically proven (AST inspection) to construct only `SignalAction.HOLD`, no `live_trading_enabled` reference anywhere in the package.
+- **Bug found via manual browser verification**: `ForecastingService` called blocking `ForecastModel`/registry methods synchronously inside an async route handler, so a slow/unreachable model load stalled FastAPI's entire event loop indefinitely (reproduced live — `huggingface.co` is blocked in this sandbox). Fixed with `asyncio.to_thread` + a bounded `asyncio.wait_for` (see `DECISIONS.md` ADR-029); re-verified live that it now resolves to a clean error within the timeout instead of hanging.
+
+138 new forecasting-specific tests (unit, integration, explicit leakage tests, reproducibility tests) — **600/600 backend tests pass**. 4 new frontend tests for `ForecastChart` — **16/16 frontend tests pass**. `ruff`/`black`/`mypy`/`tsc`/`eslint` all clean.
+
+### Notes
+- A true end-to-end Chronos-Bolt weight download/inference could not be exercised in this session's sandbox — `huggingface.co` is blocked by the network egress policy (verified directly). The adapter's own transformation logic is verified against a mocked pipeline shaped exactly like the real, installed `chronos-forecasting==2.3.1` package's API (confirmed via `help()` introspection before writing the adapter). No measured real-world latency/memory/trading-value numbers exist yet for the live model — see `docs/model-selection.md` §9 and `DECISIONS.md` ADR-028.
+- `ForecastAwareStrategy` is not wired into any automated order-placement path — no Decision Pipeline exists yet (repo `ROADMAP.md` Phase 10) to originate a trade from a signal source unattended.
+- Next milestone: Phase 9 (AI Advisory Layer / Claude integration) — see `PROJECT_CONTEXT.md`.
+
 ### Changed — 2026-08-07 (Branch consolidation)
 
 Discovered that every phase since Phase 0 had been built on its own independent branch (forked from the Phase 0 docs commit, never merged into another) rather than the linear, integrated history this file's own narrative assumed — see `DECISIONS.md` ADR-020. Consolidated six branches onto one trunk before starting the Phase 8/"Phase 7" forecasting work:

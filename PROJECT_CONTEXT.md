@@ -26,16 +26,29 @@ With explicit user direction to consolidate all six branches before starting the
 
 ## Forecasting Layer (this session's primary deliverable)
 
-<!-- Filled in as the forecasting implementation lands; see TASKS.md for the live checklist and docs/model-selection.md for the model research. -->
+Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecasting as an information source alongside the Strategy Engine, never a trade trigger. Full research and rationale in `docs/model-selection.md`; architecture decisions in `DECISIONS.md` ADR-026 through ADR-029.
+
+- **Selected model**: `amazon/chronos-bolt-small` (48M params, Apache-2.0) via the `chronos-forecasting` PyPI package, CPU-only, kept as an *optional* dependency (`pyproject.toml [forecasting]` extra — not in `requirements.txt`, not installed in CI). Chosen over Chronos-2, TimesFM, and Lag-Llama primarily on Amazon's own documented CPU-latency benchmarks (up to 250x faster than the original autoregressive Chronos); TimeGPT excluded outright as a paid API.
+- **Baselines**: naive/drift/moving-average/SES, implemented as plain deterministic functions and also exposed as selectable `ForecastModel`s — the mandatory comparison points the task spec requires before any ML model can be considered useful in isolation.
+- **`ForecastModel` interface** (`interface.py`): `initialize`/`validate_input`/`prepare_input`/`forecast`/`estimate_uncertainty`/`health_check`/`metadata`/`shutdown`. `docs/model-selection.md`/`schema.py` document exactly what "prediction interval", "uncertainty", "direction", and "confidence" each do and do not mean — never conflated.
+- **Input pipeline**: built on the Strategy Engine's own look-ahead-safe `MarketDataWindow` (ADR-026) rather than inventing a third market-data representation — `market_data_adapter.py` is the one translation seam from `app.domain.market.Candle`. Explicit leakage tests (future-candle injection, gaps, staleness, unsupported horizons) all fail validation as required.
+- **`ForecastAwareStrategy`** (`trading_evaluation.py`): the only integration point with the Strategy Engine — can downgrade an existing signal to HOLD (on filter REJECT or forecast-direction disagreement), never originate or upgrade one. `run_incremental_value_test` reuses the Strategy Engine's own no-look-ahead backtest runner to compare strategy-only vs. strategy+forecast over identical candles.
+- **API**: `/api/v1/forecasting/{models,forecast,forecasts/{market},health}`. **Dashboard**: `/forecasting` (model/market/horizon selector, current price/direction/expected-return/uncertainty tiles, a custom SVG chart with a dashed prediction line + shaded interval band explicitly labeled "not realized price", predicted-steps/model-health/recent-forecasts tables).
+- **Safety**: `tests/security/test_forecasting_isolation.py` proves no forbidden import (`app.exchanges`/`app.execution`/`app.services.credential_vault`), `Forecast` is frozen inert data, no credential-shaped fields, `ForecastAwareStrategy.generate_signal` is proven via AST inspection to construct only `SignalAction.HOLD`, no `live_trading_enabled` reference anywhere in the package.
+- **Real bug found via manual browser verification** (not just unit tests): `ForecastingService` originally called blocking `ForecastModel`/registry methods synchronously inside an async FastAPI route handler — a slow/unreachable model load (reproduced live: `huggingface.co` is blocked in this sandbox) stalled the entire event loop indefinitely. Fixed by routing every blocking call through `asyncio.to_thread` with a bounded `asyncio.wait_for` (ADR-029); re-verified live that a hung model now resolves to a clean, visible error within the timeout window instead of hanging the UI.
+- **Not done**: a true end-to-end weight download/inference against real Chronos-Bolt weights (`huggingface.co` blocked by this sandbox's network policy — ADR-028); measured real-world latency/memory/trading-value numbers for the model (only the adapter's own transformation logic is verified, via a mocked pipeline shaped like the real library's API); wiring `ForecastAwareStrategy` into any automated order-placement path (no Decision Pipeline exists yet — that's explicitly out of scope per the task's "don't bypass strategies" instruction).
+
+138 of 600 backend tests are forecasting-specific (unit, integration, leakage, safety, reproducibility); 4 of 16 frontend tests cover the new `ForecastChart` component.
 
 ## Explicitly NOT Done
 
-- **No real exchange order placement anywhere** — `ExchangeProvider` has no order-placement method; `LIVE_TRADING_ENABLED` hard-clamped `False`; `LiveExecutionEngine` is a permanently disabled stub that raises unconditionally and imports nothing exchange-related.
+- **No real exchange order placement anywhere** — `ExchangeProvider` has no order-placement method; `LIVE_TRADING_ENABLED` hard-clamped `False`; `LiveExecutionEngine` is a permanently disabled stub that raises unconditionally and imports nothing exchange-related. The Forecasting layer cannot reach this path either (see above).
 - **No full Risk Engine** — `BasicDemoRiskGate` enforces only a Demo Account's own configured limits. No position-sizing formula, no portfolio-wide/per-strategy exposure caps, no drawdown circuit breaker, no kill switch.
 - **No RBAC/MFA/refresh-token rotation** — surveyed on `phase-3-auth-vault`, not merged (ADR-023).
 - **No Forward Testing, Decision Pipeline signal aggregation, AI Advisory, Portfolio/Analytics service, Notifications, Observability** — all still pending.
-- **No vectorized backtest mode** — only event-driven (bar-by-bar) backtesting exists, and there are still **two independent backtest runners** (Strategy Engine's own `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) that are not yet unified.
+- **No vectorized backtest mode** — only event-driven (bar-by-bar) backtesting exists, and there are still **two independent backtest runners** (Strategy Engine's own `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) that are not yet unified — the forecasting layer's incremental-value test uses the Strategy Engine's runner specifically (ADR-026).
 - **Docker images not build-verified** — config-validated only (`docker compose config`); no Docker daemon in this session's sandbox.
+- **No automated forecast/strategy-driven demo order placement** — `ForecastAwareStrategy` exists and is tested but isn't wired to `DemoAccountService`; that's the Decision Pipeline's job (Phase 10, unstarted).
 
 ## Next Milestone
 
@@ -49,11 +62,11 @@ Confirm with the user before choosing which to start.
 
 ## Database Status
 
-Alembic migrations `0001` and `0002` exist and create the schema through Phase 6/7's scope; a forecasting-storage migration was added this session (see `DATABASE.md`). Verified against sqlite; neither has been run against a real Postgres+TimescaleDB instance (none available in the sandbox).
+Alembic migrations `0001`/`0002`/`0003` exist and create the schema through Phase 8's scope (`0003` adds `forecasts`/`forecast_evaluations` — see `DATABASE.md` §3.3). All three verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox).
 
 ## API Status
 
-Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, and (from the phase-6 merge) `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above). Forecasting endpoints added this session — see `API_REFERENCE.md`.
+Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above), and `/forecasting/{models,forecast,forecasts/{market},health}` (this session).
 
 ## Deployment Status
 
@@ -61,7 +74,7 @@ CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.y
 
 ## Testing Status
 
-Backend: 461 tests (`pytest`), all passing. `ruff check`, `black --check`, and `mypy app` all clean. `isort --check-only` disagrees with `ruff`'s own isort rule on 2 pre-existing files' multi-line import formatting — documented as expected in `pyproject.toml` (ruff is authoritative). Frontend: `vitest`, `next lint`, `tsc --noEmit`, and `next build` all pass. See `TESTING.md` for exact commands.
+Backend: 600 tests (`pytest`), all passing (138 forecasting-specific). `ruff check`, `black --check`, and `mypy app` all clean. `isort --check-only` disagrees with `ruff`'s own isort rule on 2 pre-existing files' multi-line import formatting — documented as expected in `pyproject.toml` (ruff is authoritative). Frontend: 16 tests (`vitest`), `next lint`, `tsc --noEmit`, and `next build` all pass. Forecasting dashboard manually verified in a real headless-Chromium browser session against the live backend (see Forecasting Layer section above for the bug that verification caught). See `TESTING.md` for exact commands.
 
 ## Current Blockers
 
@@ -73,6 +86,6 @@ Backend: 461 tests (`pytest`), all passing. `ruff check`, `black --check`, and `
 ## How to Resume
 
 1. Read `CLAUDE.md`, then this file, then `TASKS.md`.
-2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` then `pytest -q` to confirm the suite still passes (461/461 — see Testing Status above).
+2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite still passes (600/600 — see Testing Status above).
 3. `cd frontend && npm install && npm run build` to confirm the frontend still builds.
 4. Confirm scope with the user before starting the next phase — see "Next Milestone" above.

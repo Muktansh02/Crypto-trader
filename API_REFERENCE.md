@@ -1,6 +1,6 @@
 # API_REFERENCE.md — API Reference
 
-Status: **Auth (minimal), Exchange Connection, Account, Market Data, Health, Demo Trading, Backtesting, and Market Replay endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
+Status: **Auth (minimal), Exchange Connection, Account, Market Data, Health, Demo Trading, Backtesting, Market Replay, Strategies (§5), and Forecasting (§5a) endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
 
 Interactive OpenAPI docs are served by FastAPI at `/api/docs` when the backend is running.
 
@@ -59,21 +59,34 @@ No endpoint places, cancels, or modifies an order, or moves funds — see `ARCHI
 | GET | `/api/v1/market/candles?symbol=&interval=&start=&end=` | Historical OHLCV. `interval` must be one of `CandleInterval` (`1m`,`5m`,`15m`,`30m`,`1h`,`2h`,`4h`,`6h`,`8h`,`12h`,`1d`,`3d`,`1w`,`1M`) | Implemented |
 | WS | `market.ticks.{symbol}` (via `/api/v1/ws`) | Live tick stream subscription (multiplexed WS gateway to the frontend) | Planned — the backend's internal CoinDCX WebSocket manager exists (`app/exchanges/coindcx/websocket.py`) and feeds `MarketDataService`, but nothing re-broadcasts it to frontend clients yet |
 
-## 5. Strategies (Partially Implemented — see note)
+## 5. Strategies (Implemented — repo `ROADMAP.md` Phase 4, merged from `phase-6-strategy-signals`; see `DECISIONS.md` ADR-020/ADR-024)
 
-**Status note:** `GET /api/v1/strategies`, `GET /api/v1/strategies/{id}`, `POST /api/v1/signals/generate`, `POST /api/v1/regimes/detect`, and `POST /api/v1/backtests/run` are implemented today in `backend/app/api/v1/router.py`, but **unauthenticated and without persistence** — candles are supplied in the request body per call, there is no `strategy_configs` DB table yet, and Min Role below is aspirational (not enforced) until Phase 1 auth exists. See `docs/strategy-engine.md` §13 for exact request/response shapes. The remaining rows are still Planned.
+**Status note:** `GET /api/v1/strategies`, `GET /api/v1/strategies/{id}`, `POST /api/v1/signals/generate`, `POST /api/v1/regimes/detect`, and `POST /api/v1/backtests/run` are implemented in `backend/app/api/v1/strategy_routes.py`, mounted under the main `api_router` (so they now share the app's auth middleware config the same as every other route — Min Role below is still aspirational, since RBAC itself isn't implemented, see `DECISIONS.md` ADR-023). Candles are supplied in the request body per call — there is still no `strategy_configs` DB table (strategies are configured per-request via `StrategyConfig`, not persisted). See `docs/strategy-engine.md` §13 for exact request/response shapes. The remaining rows are still Planned.
 
 | Method | Path | Description | Min Role | Status |
 |---|---|---|---|---|
-| GET | `/api/v1/strategies` | List registered strategies + parameter schemas | viewer | **Implemented** (in-memory, no auth) |
-| GET | `/api/v1/strategies/{id}` | Strategy detail (params, timeframes, preferred regimes) | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/strategies` | List registered strategies + parameter schemas | viewer | **Implemented** (in-memory, config not persisted) |
+| GET | `/api/v1/strategies/{id}` | Strategy detail (params, timeframes, preferred regimes) | viewer | **Implemented** (in-memory, config not persisted) |
 | POST | `/api/v1/strategies` | Create a strategy (draft status) | trader | Planned |
 | PUT | `/api/v1/strategies/{id}/config` | Update parameters (creates new `strategy_configs` version) | trader | Planned |
 | POST | `/api/v1/strategies/{id}/enable` | Enable in a given mode (demo/forward_test/live) | trader (live requires MFA step-up) | Planned |
 | POST | `/api/v1/strategies/{id}/disable` | Disable | trader | Planned |
-| POST | `/api/v1/signals/generate?strategy_id=...` | Generate one signal from supplied candles | trader | **Implemented** (in-memory, no auth) |
-| POST | `/api/v1/regimes/detect` | Detect market regime from supplied candles | viewer | **Implemented** (in-memory, no auth) |
-| POST | `/api/v1/backtests/run?strategy_id=...` | Run the scope-limited backtest runner over supplied candles | trader | **Implemented** (in-memory, no auth; not the full Phase 7 Backtesting Engine) |
+| POST | `/api/v1/signals/generate?strategy_id=...` | Generate one signal from supplied candles | trader | **Implemented** (in-memory) |
+| POST | `/api/v1/regimes/detect` | Detect market regime from supplied candles | viewer | **Implemented** (in-memory) |
+| POST | `/api/v1/backtests/run?strategy_id=...` | Run the scope-limited backtest runner over supplied candles | trader | **Implemented** (in-memory; a second, independent runner from §8's Backtesting Engine — see `CLAUDE.md` §9 Known Issues) |
+
+## 5a. Forecasting (Implemented — repo `ROADMAP.md` Phase 8, external task spec "Phase 7")
+
+Pre-trained time-series forecasting — an information source for the Strategy Engine, never a trade trigger (`app/forecasting/`; see `docs/model-selection.md`). All endpoints require auth. Nothing in this router prefix can place an order, touch a balance, or read exchange credentials — see `SECURITY.md` and `tests/security/test_forecasting_isolation.py`.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/forecasting/models` | List registered model IDs (`baseline-naive`/`baseline-drift`/`baseline-moving-average`/`baseline-ses`/`chronos-bolt-small`) + per-model health |
+| POST | `/api/v1/forecasting/forecast` | Generate a forecast (`market`, `exchange`, `interval`, `horizon`, optional `model_id`/`context_candles`/`as_of`) from already-stored candles — never fetches live from the exchange mid-request. Returns a standardized `Forecast` (point predictions, prediction interval where the model supports one, direction, expected return, uncertainty score — see `app/forecasting/schema.py` for what each field does and does not mean). `422` if there's insufficient stored history; `503` if the requested model failed to load (e.g. `chronos-bolt-small` without its optional dependency installed, or an unreachable model hub) |
+| GET | `/api/v1/forecasting/forecasts/{market}?limit=` | Recently generated, persisted forecasts for a market |
+| GET | `/api/v1/forecasting/health` | Per-model health snapshot (loaded/healthy, forecast/failure counts, last latency) |
+
+Note: forecasting cannot originate a trade by itself. Its only path to influencing a decision is `app.forecasting.trading_evaluation.ForecastAwareStrategy`, which can downgrade an existing strategy signal to HOLD (or leave it unchanged) — never upgrade HOLD to a trade, never bypass the Strategy Engine. That wrapper is not yet wired to any automated order-placement path (no Decision Pipeline exists — repo Phase 10) — see `PROJECT_CONTEXT.md`.
 
 ## 6. Risk Configuration (Planned — Phase 5)
 

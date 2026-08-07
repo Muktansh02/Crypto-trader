@@ -120,16 +120,20 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
-## Phase 8 — Forecasting Models
+## Phase 8 — Forecasting Models ✅ COMPLETE (this session — external task spec "Phase 7"; see `docs/model-selection.md`, `DECISIONS.md` ADR-026+)
 
 - **Objectives:** Serve pre-trained forecasting models as one signal source into the Decision Pipeline.
 - **Deliverables:**
-  - `ForecastingService` interface (`predict(symbol, horizon) -> Forecast`).
-  - Model registry/versioning approach (tooling choice recorded in `DECISIONS.md`).
-  - At least one trained baseline model integrated (offline-trained, artifact loaded at inference time).
-- **Dependencies:** Phase 3 (historical data for training/evaluation).
-- **Acceptance Criteria:** `ForecastingService.predict` returns a versioned, confidence-annotated forecast for a configured symbol within an agreed latency budget; swapping the underlying model implementation requires no caller changes.
-- **Estimated Effort:** 3–4 weeks (excludes offline model research/training time, which is a separate, ongoing research track).
+  - [x] `ForecastModel` interface (`app/forecasting/interface.py`) — `initialize`/`validate_input`/`prepare_input`/`forecast`/`estimate_uncertainty`/`health_check`/`metadata`/`shutdown`, matching the task spec's adapter contract more closely than the originally-sketched `predict(symbol, horizon)` shape (kept closer to the real research requirements: explicit validation, uncertainty, and health steps).
+  - [x] Model registry/versioning: `app/forecasting/registry.py` — lazy-singleton `ForecastModelRegistry`, swappable by `model_id`, never loads a model at process startup.
+  - [x] At least one pre-trained model integrated, **zero-shot, not trained** (task instructions explicitly forbid training from scratch): `amazon/chronos-bolt-small` via `chronos-forecasting` (optional dependency), plus 4 statistical baselines (naive/drift/moving-average/SES) as the mandatory comparison points.
+  - [x] Standardized `Forecast` object (`app/forecasting/schema.py`), prediction/interval/uncertainty/direction/confidence kept explicitly distinct.
+  - [x] Look-ahead-safe input pipeline, inference cache, health tracking, optional calibration, forecast evaluation metrics, trading-relevant incremental-value test (reuses the Strategy Engine's own backtest runner).
+  - [x] `ForecastAwareStrategy`: the sole integration point with the Strategy Engine — can only downgrade a signal to HOLD, never originate or bypass one.
+  - [x] Forecasting dashboard (`frontend/src/app/forecasting/page.tsx`).
+- **Dependencies:** Phase 3 (historical data), Phase 4 (Strategy Engine, for `ForecastAwareStrategy`) — both satisfied by this point in the consolidated trunk.
+- **Acceptance Criteria:** Met for zero-shot inference, standardized output, swappability (registry pattern — a `TimesFMForecastModel`/`Chronos2ForecastModel` adapter can be added without touching the Strategy Engine/Risk Engine/Execution Engine/dashboard/database), and incremental-value testing. **Not** met for "automated forecast-driven trade origination" — that's explicitly out of scope per the task's "the ML model must not bypass strategies" instruction, and belongs to the still-unstarted Decision Pipeline (Phase 10).
+- **Actual Effort:** Completed in this session alongside the branch-consolidation work — see `DECISIONS.md` ADR-020 for why that consolidation was a prerequisite. A true end-to-end weight download/inference against the live model could not be verified in this sandbox (`huggingface.co` blocked by network policy) — see `docs/model-selection.md` §9.
 
 ---
 

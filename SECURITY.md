@@ -74,6 +74,7 @@ Primary threat actors: external attackers (credential theft, API abuse), malicio
 - Automated dependency vulnerability scanning in CI (e.g., `pip-audit`/`npm audit` or a dedicated tool) starting Phase 1, gating merges on critical findings.
 - Secrets-scanning in CI (e.g., pre-commit + CI hook) to catch accidental credential commits before merge.
 - Pin dependency versions; review and update deliberately, not via unreviewed auto-upgrades in production.
+- Pre-trained model weights (`app/forecasting/chronos_model.py`'s `amazon/chronos-bolt-small`, downloaded from Hugging Face Hub on first use) are treated as untrusted downloaded artifacts, not code executed with elevated trust: `chronos-forecasting` loads weights via `transformers`/`safetensors`, not Python `pickle`, so a compromised weights file cannot execute arbitrary code on load (unlike a `torch.load`-of-a-pickle pattern). The model ID and pinned `chronos-forecasting` version are recorded in `docs/model-selection.md` for reproducibility; no user-supplied or arbitrary model path is ever accepted (`ChronosBoltForecastModel` hardcodes the Hugging Face repo ID — see the task's "Do not allow arbitrary model uploads from users").
 
 ## 9. AI Advisory Layer (Claude) Specific Controls
 
@@ -100,6 +101,19 @@ The Strategy & Signal Intelligence Engine (`backend/app/strategies/`, `backend/a
 - `IStrategy`'s public surface is asserted to be exactly its documented lifecycle methods — nothing else is exposed for a strategy to be driven through.
 
 This does not yet cover the future Execution Engine, Risk Engine, or exchange credential storage themselves (those don't exist yet — Phases 2, 5, 6 in `ROADMAP.md`), only that the Strategy Engine cannot reach them. When those phases are built, extend `FORBIDDEN_MODULE_PREFIXES` in `security_guard.py` as needed and keep this test suite as the standing regression guard for ADR-004.
+
+## 11b. Forecasting Layer Execution Boundary (Implemented)
+
+The Forecasting layer (`backend/app/forecasting/`; see `docs/model-selection.md`) is an information source consulted alongside the Strategy Engine, never a trade trigger — enforced structurally, mirroring §11a's pattern:
+
+- A static import scan (`app/forecasting/security_guard.py::assert_no_forbidden_imports`, run in `tests/security/test_forecasting_isolation.py`) fails the build if `app/forecasting/` imports `app.exchanges`, `app.execution`, `app.services.credential_vault`, or `app.services.account_sync_service`. Unlike §11a's stricter guard, `app.db`/`sqlalchemy` are deliberately *not* forbidden — the layer legitimately persists `Forecast` records for reproducibility/evaluation; persisting a forecast is not executing a trade.
+- `Forecast` is a frozen, inert Pydantic model with no method that performs an action — verified by reflection over its public members, same as `Signal` in §11a.
+- `Forecast`/`ForecastMetadata` are checked field-by-field against the same credential-keyword blocklist as `StrategyContext`.
+- `ForecastFilter` (PASS/REJECT/NEUTRAL classification) is asserted to expose no method beyond `evaluate()` — it cannot place an order regardless of its verdict.
+- `ForecastAwareStrategy` (`app/forecasting/trading_evaluation.py` — the only place a forecast can influence a trading decision) is statically proven, via AST inspection of `generate_signal`, to construct only `SignalAction.HOLD` — it can downgrade an existing strategy signal but never originate or upgrade one to a trade-opening action.
+- No module under `app/forecasting/` references `Settings.live_trading_enabled`/`LIVE_TRADING_ENABLED` in either direction.
+
+`app/forecasting/chronos_model.py` — the only module that imports `chronos`/`torch` — makes an outbound network call to Hugging Face Hub to download model weights (no other module in the layer performs network I/O; candles are always sourced from the already-ingested DB, never fetched live mid-forecast). That call is bounded by an explicit timeout (`HF_HUB_DOWNLOAD_TIMEOUT`) and, at the service layer, an overall `asyncio.wait_for` bound (`app/forecasting/service.py`), so an unreachable/slow model host degrades to a clean, timed error rather than hanging a request indefinitely or blocking the FastAPI event loop (all `ForecastModel`/registry calls run via `asyncio.to_thread`, off the event loop).
 
 ## 12. Compliance Note
 

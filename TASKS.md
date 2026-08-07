@@ -144,14 +144,29 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Reproducibility metadata (dataset/strategy/config/fee/slippage/execution-model/software version + timestamp) — `ReproducibilityMetadata`, persisted per backtest
 - [x] Update `TESTING.md`, `CHANGELOG.md` — done this session
 
-## Phase 8 — Forecasting Models (not started)
+## Phase 8 — Forecasting Models ✅ DONE (this session — external task spec "Phase 7"; see `docs/model-selection.md`)
 
-- [ ] Define `ForecastingService` interface
-- [ ] Decide + document model registry approach (`DECISIONS.md`)
-- [ ] Train/integrate baseline forecasting model (offline)
-- [ ] Production inference wiring (versioned artifact loading)
-- [ ] Latency/perf validation
-- [ ] Update `ARCHITECTURE.md` if implementation deviates, `CHANGELOG.md`
+- [x] Research pre-trained models (Chronos-Bolt, Chronos-2, TimesFM, Lag-Llama, TimeGPT) against the task's evaluation criteria — `docs/model-selection.md`
+- [x] Define `ForecastModel` interface (initialize/validate_input/prepare_input/forecast/estimate_uncertainty/health_check/metadata/shutdown) — `app/forecasting/interface.py`
+- [x] Decide + document model registry approach — `app/forecasting/registry.py` (lazy-singleton, swappable by model_id), `DECISIONS.md`
+- [x] Integrate a zero-shot pre-trained model (no training from scratch, per task instructions): `amazon/chronos-bolt-small` — `app/forecasting/chronos_model.py`
+- [x] Statistical baselines (naive/drift/moving-average/SES) as mandatory comparison points — `app/forecasting/baselines.py`
+- [x] Standardized `Forecast` object with prediction/interval/uncertainty/direction/confidence kept explicitly distinct — `app/forecasting/schema.py`
+- [x] Look-ahead-safe input pipeline + data-quality gate — `app/forecasting/input_pipeline.py`
+- [x] Inference caching, model health tracking — `app/forecasting/cache.py`, `health.py`
+- [x] Optional, disabled-by-default calibration (never fine-tuning) — `app/forecasting/calibration.py`
+- [x] Forecast accuracy metrics (MAE/RMSE/MAPE/sMAPE/MASE/directional accuracy/precision/recall/PI coverage) — `app/forecasting/evaluation.py`
+- [x] Trading-relevant / incremental-value test, reusing the Strategy Engine's own backtest runner — `app/forecasting/trading_evaluation.py`
+- [x] `ForecastAwareStrategy`: forecast can only downgrade a signal to HOLD, never originate/bypass one
+- [x] Forecast storage (forecasts/forecast_evaluations tables, migration 0003) — `app/forecasting/storage.py`
+- [x] API: `/api/v1/forecasting/{models,forecast,forecasts/{market},health}`
+- [x] Forecasting dashboard — `frontend/src/app/forecasting/page.tsx`
+- [x] Critical safety tests (no forbidden imports, no order placement, no credential access, no live-trading bypass) — `tests/security/test_forecasting_isolation.py`
+- [x] Leakage tests (future-candle injection, gaps, staleness, unsupported horizon all rejected) — `tests/unit/test_forecasting_lookahead.py`
+- [x] Reproducibility tests — `test_forecasting_baselines.py`, `test_forecasting_chronos_model.py`
+- [ ] Production inference wiring against a real Postgres-backed deployment — only verified against sqlite in this sandbox
+- [ ] Latency/perf validation against real Chronos-Bolt weights — could not run in this sandbox (`huggingface.co` blocked by network policy, see `docs/model-selection.md` §9); the adapter's own transformation logic is tested via a mocked pipeline instead
+- [x] Update `API_REFERENCE.md`, `DATABASE.md`, `SECURITY.md`, `TESTING.md`, `CHANGELOG.md`, `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ROADMAP.md`, `DECISIONS.md`
 
 ## Phase 9 — AI Advisory Layer (Claude Integration) (not started)
 
