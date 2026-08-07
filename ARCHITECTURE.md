@@ -1,7 +1,6 @@
 # ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
 
-Status: **Planning phase — no application code written yet.**
-This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
+Status: **Phase 1 Stage A (infrastructure scaffold) implemented; every trading-specific component described below (adapters, strategies, risk engine, decision pipeline, forecasting, AI advisory) is still unbuilt.** This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
 
 ---
 

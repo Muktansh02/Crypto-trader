@@ -1,0 +1,46 @@
+name: crypto-trader
+
+# Production-mode overlay. Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# No source bind-mounts, no hot-reload, images run their `production` build
+# target. All secrets must be supplied via env_file/secrets manager — see
+# SECURITY.md. This targets a single-host deployment; DEPLOYMENT.md Phase 18
+# covers the Kubernetes/managed-platform target for real production traffic.
+
+services:
+  postgres:
+    restart: always
+    ports: !reset []
+
+  redis:
+    restart: always
+    ports: !reset []
+
+  api:
+    build:
+      target: production
+    restart: always
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      LOG_JSON: "true"
+    env_file:
+      - path: backend/.env
+        required: false
+    volumes: !reset []
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      target: production
+    restart: always
+    environment:
+      NEXT_PUBLIC_APP_ENV: production
+    env_file:
+      - path: frontend/.env.local
+        required: false
+    volumes: !reset []
+    ports:
+      - "3000:3000"

@@ -25,16 +25,17 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture.**
+**Phase: 1 — Foundations, Stage A (Project Scaffold) complete; Stage B (Authentication & Base Schema) not started.**
 
-No application code exists yet. This session's deliverable is the complete documentation and architecture set listed below. Implementation has not started.
+No business logic, no ORM models/tables, no auth, and no frontend pages exist yet — by design, this stage was explicitly infrastructure-only (see `DECISIONS.md` ADR-014). The full app skeleton, however, now runs: FastAPI backend with a versioned, health-checked API; Next.js frontend; Postgres+Redis dev stack via Docker; CI.
 
 ### Completed Phases
-- [x] Phase 0: Project planning, architecture design, and full documentation suite (this session).
+- [x] Phase 0: Project planning, architecture design, and full documentation suite.
+- [x] Phase 1 Stage A: Project scaffold — see `TASKS.md` for the full checklist. Backend (`backend/`): FastAPI app with `api/v1` router, `/api/v1/health` + `/api/v1/health/ready`, `pydantic-settings` config, structured JSON logging with daily rotation, global exception handlers + standard response envelope, async SQLAlchemy engine/session + Alembic wiring (zero tables), generic repository base. Frontend (`frontend/`): Next.js App Router + TypeScript strict + Tailwind, ESLint + Prettier, `@/*` absolute imports, modular `src/{components,config,hooks,lib,types}`, no pages beyond a placeholder root route. Docker: multi-stage `development`/`production` Dockerfiles for both services, `docker-compose.yml` (dev) + `docker-compose.prod.yml` (prod overlay). Testing: `pytest` + coverage (backend), `Vitest` + React Testing Library + coverage (frontend). CI: `.github/workflows/ci.yml` (lint, type-check, test, build, Docker build + compose validation).
 
 ### Pending Phases
 See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
-1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth)
+1. Foundations Stage B (JWT auth, RBAC scaffolding, `users`/`accounts`/`roles` schema — the remainder of the original Phase 1 scope)
 2. Exchange Integration Layer (abstract adapter + CoinDCX)
 3. Market Data & Storage
 4. Strategy Engine & Technical Indicators
@@ -56,7 +57,7 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 4. Coding Standards
 
-*(To be enforced starting Phase 1 — no code exists yet, but these standards are locked in now so Phase 1 starts correctly.)*
+*(Enforced as of Phase 1 Stage A — CI runs all of the checks below on every PR.)*
 
 - **Language/runtime:** Python 3.12+ for backend, TypeScript (strict mode) for frontend.
 - **Style:** `black` + `isort` + `ruff` for Python; `eslint` + `prettier` for TypeScript. Enforced via pre-commit hooks and CI — no unformatted code merges.
@@ -80,45 +81,50 @@ See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dep
 
 ## 6. Folder Structure
 
-Target structure for Phase 1 onward (not yet created):
+As built in Phase 1 Stage A (modules marked `(empty)` exist as packages with no implementation yet — Stage B / Phase 2+ fill them in; nothing marked `(empty)` should be treated as "not planned", just "not yet"):
 
 ```
 crypto-trader/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                  # FastAPI routers (v1, versioned)
-│   │   ├── core/                 # config, security, logging, startup
-│   │   ├── domain/                # entities, value objects, pure business rules
-│   │   ├── services/               # use-case orchestration
-│   │   ├── repositories/           # persistence, hides SQLAlchemy
-│   │   ├── exchanges/               # IExchangeAdapter + per-exchange implementations
-│   │   │   ├── base.py
-│   │   │   └── coindcx/
-│   │   ├── strategies/              # IStrategy implementations + indicator library
-│   │   ├── forecasting/             # model inference service, model registry client
-│   │   ├── ai_advisory/             # Claude integration (advisory only)
-│   │   ├── decision_pipeline/       # signal aggregator, TradeDecision
-│   │   ├── risk/                    # risk engine
-│   │   ├── execution/               # OMS, simulated + live execution adapters
-│   │   ├── portfolio/               # positions, PnL, reconciliation
-│   │   ├── backtesting/             # backtest runner
-│   │   ├── forward_testing/         # forward-test runner
-│   │   ├── analytics/               # performance metrics
-│   │   ├── notifications/           # alerting
-│   │   ├── db/                      # SQLAlchemy models, Alembic migrations
+│   │   ├── api/v1/                 # FastAPI routers — router.py aggregates, health.py implemented
+│   │   ├── core/                   # config.py, logging.py, exceptions.py, responses.py, middleware.py, redis.py
+│   │   ├── domain/                 # (empty) entities, value objects, pure business rules
+│   │   ├── repositories/           # base.py (generic repository pattern); no concrete repos yet
+│   │   ├── db/                     # session.py, base.py (empty Base), migrations/ (Alembic, zero revisions)
 │   │   └── main.py
-│   └── tests/
-│       ├── unit/
-│       ├── integration/
-│       └── fixtures/
+│   ├── tests/
+│   │   ├── unit/                   # test_health.py
+│   │   ├── integration/            # (empty)
+│   │   └── fixtures/                # (empty)
+│   ├── alembic.ini
+│   ├── pyproject.toml               # deps, ruff/black/isort/mypy/pytest config
+│   └── .env.example
+│   # Not yet created: services/, exchanges/, strategies/, forecasting/, ai_advisory/,
+│   # decision_pipeline/, risk/, execution/, portfolio/, backtesting/, forward_testing/,
+│   # analytics/, notifications/ — these land with the phases that need them (see ROADMAP.md).
 ├── frontend/
 │   ├── src/
-│   └── tests/
+│   │   ├── app/                     # Next.js App Router — layout.tsx + placeholder root page only
+│   │   ├── components/              # (empty)
+│   │   ├── config/                  # env.ts (typed env access)
+│   │   ├── hooks/                   # (empty)
+│   │   ├── lib/                     # cn.ts (+ cn.test.ts)
+│   │   └── types/                   # (empty)
+│   ├── package.json
+│   └── .env.example
 ├── infra/
-│   ├── docker/
-│   ├── k8s/
-│   └── ci/
+│   └── docker/
+│       ├── backend/Dockerfile        # multi-stage: development / production targets
+│       └── frontend/Dockerfile       # multi-stage: development / production targets
+│   # infra/k8s/ lands with Phase 18. There is no infra/ci/ — GitHub only discovers
+│   # workflows under .github/workflows/ (see DECISIONS.md ADR-013).
+├── .github/workflows/ci.yml
 ├── scripts/
+│   └── bootstrap.sh                 # local dev environment setup
+├── docker-compose.yml                # dev stack: api, frontend, postgres, redis
+├── docker-compose.prod.yml           # production-target overlay
+├── .pre-commit-config.yaml
 ├── CLAUDE.md
 ├── PROJECT_CONTEXT.md
 ├── ARCHITECTURE.md
@@ -156,15 +162,17 @@ See `DECISIONS.md` for the full log. Decisions already locked in during planning
 - PostgreSQL + TimescaleDB for storage; Redis for cache/queue.
 - Python/FastAPI backend, React/Next.js/TypeScript frontend.
 
-Decisions still open (to be resolved before the relevant phase starts): background job framework (Celery vs Arq), model registry tooling (MLflow vs simpler artifact versioning) for Forecasting, exact signal-aggregation weighting formula, frontend state-management library, container orchestration target for production.
+Phase 1 Stage A additionally locked in (see `DECISIONS.md` ADR-009 through ADR-014): backend dependency management via `uv` + standard `pyproject.toml` (not Poetry); Hatchling as the build backend; the `APIResponse`/`APIError` standard response envelope; Docker images as single multi-stage files with `development`/`production` targets; CI workflows in `.github/workflows/` (not `infra/ci/`); Phase 1 split into Stage A (scaffold, done) and Stage B (auth/schema, next).
+
+Decisions still open (to be resolved before the relevant phase starts): background job framework (Celery vs Arq — needed by Phase 3, not Phase 1), model registry tooling (MLflow vs simpler artifact versioning) for Forecasting, exact signal-aggregation weighting formula, frontend state-management library, container orchestration target for production.
 
 ## 9. Known Issues
 
-None yet — no code exists. This section will track real defects once implementation begins. Do not leave it empty out of laziness once there is something to record.
+None currently tracked. Two things worth a future session's attention, not bugs but incompleteness inherent to a scaffold-only stage: (1) `backend/app/api/v1/health.py`'s readiness check opens a fresh Redis client via `get_redis_client()` rather than reusing a shared connection pool wired through DI — fine at Phase 1 scale, revisit if/when a real Redis-dependent service lands. (2) No rate limiting or CORS origin hardening beyond the single configured dev origin — expected to be addressed alongside Phase 1 Stage B auth work. This section should track real defects once implementation begins in earnest — do not leave it stale out of laziness once there is something to record.
 
 ## 10. Current TODO List
 
-See `TASKS.md` for the authoritative, granular list. Immediate next step after this planning session: begin **Phase 1 — Foundations** (repo scaffolding, CI/CD skeleton, config/secrets management, base DB schema, auth), only when explicitly instructed to start implementation.
+See `TASKS.md` for the authoritative, granular list. Phase 1 Stage A (project scaffold) is complete. Immediate next step: **Phase 1 Stage B — Authentication & Base Schema** (JWT issuance/refresh, password hashing, RBAC scaffolding, `users`/`accounts`/`roles` Alembic migration), only when explicitly instructed to start implementation.
 
 ## 11. How Future Claude Sessions Should Work
 

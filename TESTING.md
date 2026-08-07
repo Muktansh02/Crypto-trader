@@ -1,6 +1,6 @@
 # TESTING.md — Testing Strategy
 
-Status: **no test suite exists yet** — there is no application code to test. This document defines the testing standard every phase in `ROADMAP.md` must meet, per the project's non-negotiable rule that every feature ships with tests.
+Status: **tooling in place, no feature tests yet** — Phase 1 Stage A wired `pytest` (backend) and `Vitest` + React Testing Library (frontend), each with coverage reporting, plus a handful of scaffold-verification tests (health endpoints, the `cn` utility). No business logic exists yet to test. This document defines the testing standard every phase in `ROADMAP.md` must meet, per the project's non-negotiable rule that every feature ships with tests.
 
 ---
 
@@ -48,17 +48,21 @@ Status: **no test suite exists yet** — there is no application code to test. T
 - Exchange API responses recorded as fixtures for adapter tests, refreshed deliberately (not silently) when CoinDCX's API changes.
 - No real exchange credentials or real Claude API keys in test configuration — mocked/faked adapters by default; a small, explicitly-marked set of "live sandbox" tests may use real sandbox credentials injected via CI secrets, run separately from the default fast test suite.
 
-## 5. Running Tests (Target — Phase 1)
+## 5. Running Tests (Implemented — Phase 1 Stage A)
 
-Exact commands will be finalized with the Phase 1 tooling setup and documented here, expected shape:
 ```
-# Backend
-pytest                     # unit + integration (integration requires docker-compose services up)
+# Backend (from backend/, with .venv activated)
+pytest                     # full suite, with coverage (app/ line coverage via pytest-cov)
 pytest -m unit             # unit only, fast, no infra required
+pytest -m integration      # integration only (requires docker-compose services up)
 
-# Frontend
-npm test                   # or pnpm test
+# Frontend (from frontend/)
+npm test                   # vitest run, once
+npm run test:watch         # vitest watch mode
+npm run test:coverage      # vitest run --coverage
 ```
+
+Backend tests currently use FastAPI's `TestClient` against the app directly — no live Postgres/Redis required yet since Phase 1 Stage A ships no ORM models. `pytest.ini_options` in `backend/pyproject.toml` defines the `unit`/`integration` markers referenced above; nothing is marked `integration` yet.
 
 ## 6. CI Enforcement
 
@@ -70,4 +74,4 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-No tests exist yet because no application code exists yet. This document will gain concrete, verified commands and coverage numbers starting with `ROADMAP.md` Phase 1.
+Backend: 4 scaffold tests (`backend/tests/unit/test_health.py`), 80% line coverage of the infrastructure code that exists (no domain/business code yet, so this number is not meaningful as a quality signal — it will be once Phase 1 Stage B and Phase 2+ add real logic). Frontend: 3 scaffold tests (`frontend/src/lib/cn.test.ts`). CI enforces both suites on every PR (`.github/workflows/ci.yml`) but does not yet enforce a minimum coverage threshold — revisit once Stage B adds the first real coverage-worthy code.

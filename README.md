@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: Planning & Architecture (Phase 0) complete. No application code has been written yet.** This repository currently contains the full architecture and documentation set that governs all future implementation. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: Phase 0 (Planning & Architecture) and Phase 1 Stage A (Project Scaffold) complete.** The repository skeleton, dev tooling, and CI now run end-to-end — but there is still no business logic, no database tables, no auth, and no frontend pages. See `PROJECT_CONTEXT.md` for the live status snapshot.
 
 ---
 
@@ -57,7 +57,12 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-No application code exists yet — there is nothing to run. Once Phase 1 (Foundations) lands, this section will be replaced with real local-development setup instructions (`docker-compose up` and friends). Until then, start by reading `CLAUDE.md`.
+```bash
+./scripts/bootstrap.sh   # one-time setup: backend venv + deps, frontend deps, .env files
+docker compose up        # api (http://localhost:8000), frontend (http://localhost:3000), postgres, redis
+```
+
+Or run each app directly — see `backend/README.md` and `frontend/README.md`. There are no pages or API endpoints beyond health checks yet (`GET /api/v1/health`, `GET /api/v1/health/ready`) — this is infrastructure only. Start by reading `CLAUDE.md`.
 
 ## Project Governance
 

@@ -1,0 +1,43 @@
+# --- Python / backend ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+backend/logs/
+uv.lock.bak
+
+# --- Node / frontend ---
+node_modules/
+.next/
+out/
+frontend/.env*.local
+frontend/coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# --- Env / secrets ---
+.env
+.env.*
+!.env.example
+!*/.env.example
+
+# --- Docker ---
+*.pid
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# --- Misc ---
+*.log
+dist/
+build/

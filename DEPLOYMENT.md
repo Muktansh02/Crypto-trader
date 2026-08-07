@@ -1,6 +1,6 @@
 # DEPLOYMENT.md — Deployment Guide
 
-Status: **planned only** — no environments are provisioned yet. This document defines the target deployment architecture; it will be updated with real runbooks, commands, and verified steps as `ROADMAP.md` Phase 1 (dev) and Phase 18 (production) are implemented.
+Status: **local dev + CI implemented, staging/production not provisioned.** `ROADMAP.md` Phase 1 Stage A (scaffold) delivered the `docker-compose` dev stack and GitHub Actions CI described in §2/§3 below — those sections are no longer aspirational. Staging/production (§4 onward) remain target design until Phase 18.
 
 ---
 
@@ -13,22 +13,24 @@ Status: **planned only** — no environments are provisioned yet. This document 
 | Staging | Pre-production validation, forward-testing against real market data with no real funds | Same topology as production, smaller scale |
 | Production | Live platform, may include real-funds Live trading once Phase 12+ is complete and audited | Containers on Kubernetes or a managed platform (target chosen per `DECISIONS.md` open question) |
 
-## 2. Local Development (Target — Phase 1)
+## 2. Local Development (Implemented — Phase 1 Stage A)
 
-- `docker-compose.yml` at repo root brings up: `api` (FastAPI, hot-reload), `frontend` (Next.js dev server), `postgres` (with TimescaleDB extension), `redis`, and optionally `minio` (S3-compatible object storage for model artifacts).
-- Configuration via `.env` (gitignored), seeded from `.env.example`.
-- `docker-compose up` should be sufficient to reach a working stack; migrations run automatically on API startup in dev (Alembic), or via an explicit `make migrate` target — exact mechanism to be finalized in Phase 1 and documented here.
+- `docker-compose.yml` at repo root brings up: `api` (FastAPI, hot-reload via `uvicorn --reload`), `frontend` (Next.js dev server), `postgres` (`timescale/timescaledb` image), `redis`. No `minio` yet — deferred until Phase 8 (Forecasting) actually needs model-artifact storage, to avoid an unused service in the dev stack.
+- Dockerfiles (`infra/docker/backend/Dockerfile`, `infra/docker/frontend/Dockerfile`) are multi-stage with `development`/`production` targets — see `DECISIONS.md` ADR-009. `docker-compose.yml` uses the `development` target; `docker-compose.prod.yml` is an overlay that switches to `production` (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up`).
+- Configuration via `backend/.env` / `frontend/.env.local` (gitignored), seeded from the `.env.example` in each app directory. `scripts/bootstrap.sh` automates first-time setup (venv + `uv pip install`, `npm install`, copying `.env.example` files).
+- `docker compose up` brings up the full stack. No Alembic migrations exist yet (no tables — see `DATABASE.md`), so there is nothing to auto-run on startup yet; that lands with Phase 1 Stage B.
+- Backend dependency management: `uv` + a standard `pyproject.toml` (`DECISIONS.md` ADR-011), not `poetry`.
 
-## 3. CI Pipeline (Target — Phase 1)
+## 3. CI Pipeline (Implemented — Phase 1 Stage A)
 
-GitHub Actions, triggered on pull requests and pushes to protected branches:
-1. Install dependencies (backend: `pip`/`uv`/`poetry` — tool choice finalized in Phase 1; frontend: `npm`/`pnpm`).
-2. Lint (`ruff`, `eslint`) + format check (`black`, `prettier`).
-3. Type-check (`mypy`, `tsc --noEmit`).
-4. Unit tests (backend `pytest`, frontend test runner).
-5. Integration tests (against ephemeral Postgres/Redis service containers in CI).
-6. Build Docker images (validate they build; push only on merge to a deploy-tracked branch).
-7. Dependency + secrets scanning (Phase 1 baseline, hardened in Phase 17).
+`.github/workflows/ci.yml`, triggered on pull requests and pushes to `main`:
+1. **backend-lint** — `uv` install, `ruff check`, `black --check`, `isort --check-only`, `mypy --strict`.
+2. **backend-test** — `pytest` (with coverage) against ephemeral Postgres (`timescale/timescaledb`) + Redis service containers.
+3. **frontend-lint** — `eslint`, `tsc --noEmit`, `prettier --check`.
+4. **frontend-test** — `vitest run --coverage`.
+5. **frontend-build** — `next build`.
+6. **docker-build** — builds both `production`-target images (`docker/build-push-action`, GHA layer caching) and validates `docker compose config` for both the base and prod-overlay compose files, after all the above jobs pass.
+7. Dependency + secrets scanning are **not yet wired** (tracked for Phase 17, per the original plan) — do not assume CI catches vulnerable dependencies or leaked secrets today.
 
 A PR cannot merge with a red pipeline.
 
@@ -65,4 +67,4 @@ Per `ROADMAP.md` Phase 17, no environment is permitted to enable real-funds Live
 
 ## 9. Status
 
-No infrastructure exists yet. This document will be filled in with concrete, verified commands and configuration as Phases 1 and 18 are implemented — until then, treat every section above as a target design, not an instruction that can be executed today.
+Local dev (`docker compose up`) and CI (§2, §3) are implemented and verified as of Phase 1 Stage A. `/api/v1/health` and `/api/v1/health/ready` are live (readiness checks Postgres + Redis connectivity, degrading gracefully if either is unreachable). Everything from §4 onward (staging/production, backup/recovery, rollback, Prometheus/Grafana, the Live Trading gate) remains target design — none of it is provisioned. Treat §4–§8 as not executable today.

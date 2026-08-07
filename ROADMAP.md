@@ -2,7 +2,7 @@
 
 Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, and an Estimated Effort (rough sizing in engineer-weeks for a single senior full-stack engineer working solo; parallelizable across specialists as the team grows). Phases are intentionally sequential where risk demands it (e.g., Risk Engine before Live Trading) and can overlap where independent (e.g., Frontend Dashboard can start once core APIs stabilize, in parallel with Forecasting).
 
-Phase 0 is complete. All others are pending and unstarted.
+Phase 0 is complete. Phase 1 Stage A (Project Scaffold) is complete; Phase 1 Stage B (Authentication & Base Schema) and all later phases are pending and unstarted.
 
 ---
 
@@ -16,20 +16,23 @@ Phase 0 is complete. All others are pending and unstarted.
 
 ---
 
-## Phase 1 — Foundations
+## Phase 1 — Foundations 🔶 STAGE A COMPLETE, STAGE B PENDING
+
+Split into two stages (see `DECISIONS.md` ADR-014): the original single Phase 1 scope below is unchanged, but delivery is sequenced as Stage A (infrastructure only) then Stage B (auth + first schema), rather than one combined acceptance gate.
 
 - **Objectives:** Stand up the repository skeleton, developer tooling, and the base infrastructure every later phase depends on.
 - **Deliverables:**
-  - Backend/frontend folder scaffolding matching `CLAUDE.md` §6.
-  - `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis).
-  - CI pipeline (GitHub Actions): lint, type-check, unit tests, build, on every PR.
-  - Configuration/secrets management (`pydantic-settings`, `.env.example`, secrets never committed).
-  - Base database schema + Alembic migrations for `users`, `accounts`, `roles`.
-  - Authentication skeleton: JWT issuance/refresh, password hashing, RBAC scaffolding (`admin`/`trader`/`viewer`).
-  - Structured logging setup (`structlog` or equivalent) wired into FastAPI.
+  - [x] Backend/frontend folder scaffolding matching `CLAUDE.md` §6. *(Stage A)*
+  - [x] `docker-compose` dev environment (API, frontend, PostgreSQL+TimescaleDB, Redis). *(Stage A)*
+  - [x] CI pipeline (GitHub Actions): lint, type-check, unit tests, build, Docker build validation, on every PR. *(Stage A)*
+  - [x] Configuration management (`pydantic-settings`, `.env.example`, secrets never committed). *(Stage A)*
+  - [x] Structured logging setup (`structlog`) wired into FastAPI, with daily rotation, request logging, and global exception handlers producing a standard response envelope. *(Stage A)*
+  - [x] Database connection management + Alembic migration tooling, deliberately with zero tables/migrations. *(Stage A)*
+  - [ ] Base database schema + Alembic migrations for `users`, `accounts`, `roles`. *(Stage B — not started)*
+  - [ ] Authentication skeleton: JWT issuance/refresh, password hashing, RBAC scaffolding (`admin`/`trader`/`viewer`). *(Stage B — not started)*
 - **Dependencies:** Phase 0.
-- **Acceptance Criteria:** `docker-compose up` brings up a working API that responds to a health-check endpoint, connects to the DB and Redis, and enforces JWT auth on a protected sample route. CI is green on a trivial PR.
-- **Estimated Effort:** 2–3 weeks.
+- **Acceptance Criteria:** `docker compose up` brings up a working API that responds to a health-check endpoint and connects to the DB and Redis (met — Stage A). Enforces JWT auth on a protected sample route (not yet met — Stage B). CI is green on a trivial PR (met — Stage A).
+- **Estimated Effort:** 2–3 weeks total; Stage A took roughly 1 day, Stage B not yet estimated in detail.
 
 ---
 

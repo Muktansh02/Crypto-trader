@@ -8,8 +8,9 @@ Status: **no endpoints implemented yet.** This document defines the API conventi
 
 - **Base path:** `/api/v1/...` — all endpoints versioned from day one.
 - **Format:** JSON request/response bodies; `Content-Type: application/json`.
-- **Auth:** Bearer JWT in `Authorization` header, except `/api/v1/auth/*` endpoints. Refresh tokens via `POST /api/v1/auth/refresh`.
-- **Errors:** consistent envelope — `{"error": {"code": "string", "message": "string", "details": {...}}}` with appropriate HTTP status codes (400 validation, 401 auth, 403 authorization, 404 not found, 409 conflict, 429 rate-limited, 500 server error).
+- **Auth:** Bearer JWT in `Authorization` header, except `/api/v1/auth/*` endpoints. Refresh tokens via `POST /api/v1/auth/refresh`. (Not implemented yet — Phase 1 Stage B.)
+- **Response envelope (implemented, `backend/app/core/responses.py`):** every success response is `{"success": true, "data": ..., "meta": {...} | null}`; every error is `{"success": false, "error": {"code": "string", "message": "string", "details": {...} | null}}`, with appropriate HTTP status codes (400 validation → `validation_error`, 404 → `http_error`, 500 → `internal_error`, etc.). Applied automatically to every endpoint via global exception handlers (`backend/app/core/exceptions.py`) — individual routers don't hand-roll error responses.
+- **Interactive docs:** Swagger UI at `/docs`, ReDoc at `/redoc`, raw OpenAPI schema at `/openapi.json` (FastAPI defaults, not versioned under `/api/v1`).
 - **Pagination:** cursor-based for list endpoints — `?cursor=...&limit=...`, response includes `next_cursor`.
 - **Idempotency:** mutating endpoints that trigger order placement accept an `Idempotency-Key` header, mapped to `orders.client_order_id`.
 - **Real-time:** a single authenticated WebSocket endpoint `/api/v1/ws` multiplexes subscriptions (market data ticks, order/position updates, decision events) via a subscribe/unsubscribe message protocol — avoids one-socket-per-concern sprawl.
@@ -114,16 +115,16 @@ Note: there is intentionally no generic "place order" endpoint — orders only o
 | GET | `/api/v1/notifications` | List notifications for current user | viewer |
 | PUT | `/api/v1/notifications/preferences` | Configure alert channels/preferences | viewer |
 
-## 13. Health & Observability (Planned — Phase 1 / 16)
+## 13. Health & Observability (Health endpoints Implemented — Phase 1 Stage A; metrics Planned — Phase 16)
 
 | Method | Path | Description | Min Role |
 |---|---|---|---|
-| GET | `/api/v1/health` | Liveness probe | — (public, no sensitive data) |
-| GET | `/api/v1/health/ready` | Readiness probe (DB/Redis/exchange connectivity) | — |
+| GET | `/api/v1/health` | Liveness probe — returns `{status, service, version}` | — (public, no sensitive data) |
+| GET | `/api/v1/health/ready` | Readiness probe — checks Postgres (`SELECT 1`) and Redis (`PING`), returns `{status, checks: {database, redis}}`; degrades to `"degraded"` rather than raising if either dependency is unreachable | — |
 | GET | `/metrics` | Prometheus metrics (internal network only) | — (network-restricted, not user-role-gated) |
 
 ---
 
 ## Status Legend
 
-All endpoints above are currently **Planned**, meaning: specified here, not yet implemented. As each phase in `ROADMAP.md` implements its endpoints, replace the relevant table rows with full request/response schemas (or link to generated OpenAPI docs served by FastAPI at `/api/docs`) and mark them **Implemented**.
+All endpoints above are **Planned** except §13's two health endpoints, which are **Implemented** as of Phase 1 Stage A. As each phase in `ROADMAP.md` implements its endpoints, replace the relevant table rows with full request/response schemas (or link to the generated OpenAPI docs served by FastAPI at `/docs`) and mark them **Implemented**.

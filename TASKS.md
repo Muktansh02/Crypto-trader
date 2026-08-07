@@ -25,24 +25,36 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Phase 1 — Foundations (not started)
+## Phase 1 — Foundations
 
-- [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
-- [ ] Initialize backend Python project (dependency management, `pyproject.toml`)
-- [ ] Initialize frontend TypeScript/Next.js project
-- [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
-- [ ] Configure `pydantic-settings`-based config loading + `.env.example`
-- [ ] Set up structured logging (`structlog` or equivalent)
-- [ ] Set up Alembic migrations tooling
-- [ ] Create base DB schema: `users`, `accounts`, `roles`
+### Stage A — Project Scaffold ✅ COMPLETE
+
+- [x] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
+- [x] Initialize backend Python project (`uv` + `pyproject.toml`, see `DECISIONS.md` ADR-011/ADR-012)
+- [x] Initialize frontend TypeScript/Next.js project (App Router, Tailwind, ESLint, Prettier, absolute imports via `@/*`)
+- [x] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis) + `docker-compose.prod.yml` overlay
+- [x] Write multi-stage `development`/`production` Dockerfiles for backend and frontend (`infra/docker/`)
+- [x] Configure `pydantic-settings`-based config loading + `.env.example` (backend and frontend)
+- [x] Set up structured logging (`structlog`), daily-rotating file handlers, request logging middleware
+- [x] Global exception handlers + standard `APIResponse`/`APIError` response envelope (`DECISIONS.md` ADR-010)
+- [x] Set up Alembic migrations tooling (env.py reads `Settings.database_url`; zero revisions — no tables yet by design)
+- [x] Async SQLAlchemy engine/session management + generic `BaseRepository` (no concrete repositories — no models yet)
+- [x] `/api/v1/health` (liveness) and `/api/v1/health/ready` (DB + Redis readiness) endpoints, Swagger/ReDoc/OpenAPI wired
+- [x] Set up GitHub Actions CI (`.github/workflows/ci.yml`: lint, type-check, unit tests + coverage, frontend build, Docker build + compose validation)
+- [x] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`) — `.pre-commit-config.yaml`
+- [x] Configure `pytest` (backend) and `Vitest` + React Testing Library (frontend) with coverage reporting
+- [x] Write scaffold-verification tests (health endpoints, `cn` utility)
+- [x] Update `CHANGELOG.md`, `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ROADMAP.md`, `DECISIONS.md`, `DATABASE.md`, `TESTING.md`, `DEPLOYMENT.md`, `API_REFERENCE.md`
+
+### Stage B — Authentication & Base Schema (not started, next up)
+
+- [ ] Create base DB schema: `users`, `roles`/`user_roles`, `accounts` (first Alembic migration)
 - [ ] Implement JWT auth (issuance, refresh, password hashing)
 - [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
-- [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
-- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
-- [ ] Write foundational unit/integration tests for auth
-- [ ] Update `API_REFERENCE.md` with implemented auth endpoints
-- [ ] Update `DATABASE.md` with implemented schema
-- [ ] Update `CHANGELOG.md`
+- [ ] Write foundational unit/integration tests for auth (against real Postgres via `docker-compose`, using the `integration` pytest marker)
+- [ ] Update `API_REFERENCE.md` §2 (Auth) from Planned to Implemented
+- [ ] Update `DATABASE.md` with implemented schema + migration history
+- [ ] Update `CHANGELOG.md`, `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ROADMAP.md`
 
 ## Phase 2 — Exchange Integration Layer (not started)
 

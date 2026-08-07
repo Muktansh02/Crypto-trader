@@ -1,6 +1,6 @@
 # DATABASE.md — Database Design
 
-Status: **design only** — no database, migrations, or ORM models exist yet (Phase 1 onward in `ROADMAP.md`). This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`.
+Status: **connection/migration tooling wired, zero tables.** Phase 1 Stage A added the async SQLAlchemy engine/session (`backend/app/db/session.py`), the (empty) declarative `Base` (`backend/app/db/base.py`), a generic `BaseRepository` (`backend/app/repositories/base.py`), and Alembic wiring (`backend/alembic.ini`, `backend/app/db/migrations/`) — but deliberately zero ORM models and zero migrations, per this session's explicit scope. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; Phase 1 Stage B introduces the first three tables (`users`, `roles`/`user_roles`, `accounts`) and the first Alembic migration.
 
 ---
 
@@ -92,6 +92,15 @@ strategies 1---* advisory_opinions
 
 Alembic manages schema migrations; no manual schema edits against any environment. Every schema change ships as a migration file committed alongside the code change that needs it, per `CONTRIBUTING.md`. Destructive migrations (drops, type-narrowing) require an explicit backward-compatible rollout plan (add-then-backfill-then-drop across separate deploys) once the platform has real data.
 
+Tooling (implemented, Phase 1 Stage A): `backend/alembic.ini` + `backend/app/db/migrations/env.py` read the database URL from `Settings.database_url` (not a hardcoded `alembic.ini` value) so migrations always target whatever database the app is configured for. `env.py` imports `Base.metadata` from `backend/app/db/base.py` for autogeneration. Run from `backend/`:
+
+```
+alembic revision --autogenerate -m "description"
+alembic upgrade head
+```
+
+No revisions exist yet (`backend/app/db/migrations/versions/` is empty) — the first one lands with Phase 1 Stage B's `users`/`roles`/`accounts` tables.
+
 ## 7. Data Integrity Rules
 
 - All monetary/quantity columns are `numeric` with asset-appropriate precision — never `float`/`double`.
@@ -101,4 +110,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-No migrations exist yet. This document will be updated with the actual migration history and any deviations as Phases 1–13 implement the schema incrementally.
+No migrations exist yet — connection and migration *tooling* is wired (§6) but zero tables exist. This document will be updated with the actual migration history and any deviations as Phase 1 Stage B and Phases 2–13 implement the schema incrementally.
