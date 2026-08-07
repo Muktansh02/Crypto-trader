@@ -1,9 +1,50 @@
 [project]
 name = "crypto-trader-backend"
-version = "0.4.0"
-description = "AI Algorithmic Crypto Trading Platform — backend (Phase 4: CoinDCX integration & market data infrastructure)"
+version = "0.7.0"
+description = "AI Algorithmic Crypto Trading Platform — backend"
 requires-python = ">=3.11"
-readme = "../README.md"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+    "pydantic==2.10.4",
+    "pydantic-settings==2.7.1",
+    "email-validator==2.2.0",
+    "sqlalchemy==2.0.36",
+    "alembic==1.14.0",
+    "asyncpg==0.30.0",
+    "aiosqlite==0.20.0",
+    "httpx==0.28.1",
+    "websockets==14.1",
+    "cryptography==44.0.0",
+    "structlog==24.4.0",
+    "PyJWT==2.10.1",
+    "argon2-cffi==23.1.0",
+    "python-multipart==0.0.20",
+    "redis==5.2.1",
+    "tenacity==9.0.0",
+    "python-socketio[asyncio-client]==5.11.4",
+    "aiohttp==3.11.11",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.25.0",
+    "pytest-cov==6.0.0",
+    "respx==0.22.0",
+    "mypy==1.14.1",
+    "ruff==0.8.4",
+    "black==24.10.0",
+    "isort==5.13.2",
+    "freezegun==1.5.1",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [tool.black]
 line-length = 100
@@ -44,7 +85,3 @@ markers = [
     "integration: uses mocked exchange/DB fixtures",
     "live_sandbox: requires real CoinDCX credentials, excluded from default CI run",
 ]
-
-[build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"

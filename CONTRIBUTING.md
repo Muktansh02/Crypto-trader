@@ -23,6 +23,7 @@ This project is developed under strict process discipline because it will eventu
 
 ## 3. Branching & Commits
 
+- Run `pre-commit install` once after cloning (`.pre-commit-config.yaml` at repo root runs black/isort/ruff on `backend/` and eslint/prettier on `frontend/` on every commit).
 - Work on a feature/task branch; don't commit directly to the main integration branch unless explicitly instructed.
 - Commit messages: clear, descriptive, focused on *why* the change was made. Conventional-commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) are encouraged.
 - Keep commits scoped — one logical change per commit where practical, rather than one giant end-of-task commit.
