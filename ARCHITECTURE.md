@@ -1,0 +1,255 @@
+# ARCHITECTURE.md — AI Algorithmic Crypto Trading Platform
+
+Status: **Planning phase — no application code written yet.**
+This document is the single source of truth for system design. Any implementation work in later phases must conform to this architecture, or must update this document first via a recorded decision in `DECISIONS.md`.
+
+---
+
+## 1. Design Principles
+
+1. **Exchange-agnostic core.** No module outside `exchanges/` may import or depend on a specific exchange SDK/API. All exchange interaction happens through the `IExchangeAdapter` interface (see §5). Adding a new exchange must never require changes to strategy, risk, execution, forecasting, or decision-pipeline code.
+2. **No single point of trading authority.** No individual component (indicator, model, strategy, or LLM) is permitted to issue a trade unilaterally. All trade decisions flow through the Decision Pipeline (§9), which aggregates multiple independent signal sources and always applies the Risk Engine (§10) as a final, non-bypassable gate.
+3. **Claude is advisory, not authoritative.** The AI Advisory Layer (§9.4) produces a qualitative opinion and confidence annotation. It is one weighted input into the Decision Pipeline, never a direct order trigger, and the system must be able to run with it disabled.
+4. **Determinism and auditability.** Every trading decision must be reproducible and explainable after the fact: which signals fired, their weights, the risk checks applied, and the final action taken must be persisted (see `DATABASE.md` §Decision Audit Log).
+5. **Fail safe, not fail open.** Any uncertainty, missing data, timeout, or risk-limit breach must default to "no trade" / "flatten exposure," never to a best-effort guess.
+6. **Separation of Demo, Forward Test, and Live modes.** These are execution *targets* behind the same interfaces, selected by configuration — not forked code paths. A strategy that runs in Demo must be able to run in Live unmodified.
+7. **Modularity over cleverness.** Each module has one responsibility, a documented interface, and is independently testable. Cross-module communication happens through well-defined domain models (Pydantic schemas) and internal events, not shared mutable state.
+
+---
+
+## 2. System Context (C4 Level 1)
+
+```
+                        +----------------------+
+                        |        User          |
+                        | (Trader / Admin)      |
+                        +----------+-----------+
+                                   |
+                                   | HTTPS / WSS
+                                   v
+                        +----------------------+
+                        |   Web Frontend        |
+                        |  (React/Next.js SPA)  |
+                        +----------+-----------+
+                                   |
+                                   | REST + WebSocket (JWT auth)
+                                   v
+                        +----------------------+
+                        |     Backend API        |
+                        |     (FastAPI)          |
+                        +----------+-----------+
+                                   |
+              +--------------------+--------------------+
+              |                    |                     |
+              v                    v                     v
+     +----------------+  +------------------+   +------------------+
+     |  PostgreSQL /   |  |   Redis          |   |  Object Storage   |
+     |  TimescaleDB    |  |  (cache/queue)   |   |  (models/reports) |
+     +----------------+  +------------------+   +------------------+
+                                   |
+                                   v
+                        +----------------------+
+                        | Exchange Adapter Layer|
+                        +----------+-----------+
+                                   |
+                                   v
+                        +----------------------+
+                        |      CoinDCX API       |
+                        | (REST + WebSocket)     |
+                        +----------------------+
+```
+
+External systems: CoinDCX (initial exchange), Anthropic Claude API (optional advisory), SMTP/webhook providers (notifications), Prometheus/Grafana (observability, self-hosted).
+
+---
+
+## 3. Container View (C4 Level 2)
+
+| Container | Responsibility | Primary Tech |
+|---|---|---|
+| Web Frontend | Dashboards, strategy config UI, backtest UI, portfolio/risk views | React + TypeScript, Next.js, TailwindCSS |
+| Backend API | Auth, REST/WebSocket endpoints, request orchestration | Python 3.12, FastAPI, Pydantic v2 |
+| Market Data Service | Ingests live/historical market data, normalizes, persists | Python, asyncio, exchange adapters |
+| Strategy Engine | Evaluates deterministic strategies + technical indicators | Python, pandas/numpy/ta-lib-equivalent |
+| Forecasting Service | Runs pre-trained forecasting models, versioned via model registry | Python, PyTorch/scikit-learn, MLflow (later phase) |
+| AI Advisory Service | Calls Claude API for qualitative market analysis, caches/rate-limits | Python, Anthropic SDK |
+| Decision Pipeline | Aggregates all signals into a single scored decision | Python (in-process library, called by Execution/Backtesting) |
+| Risk Engine | Position sizing, exposure limits, circuit breakers | Python (in-process library) |
+| Execution Engine (OMS) | Places/cancels/tracks orders via exchange adapters, idempotency | Python, asyncio |
+| Portfolio Service | Tracks positions, balances, PnL | Python, PostgreSQL |
+| Backtesting Engine | Replays historical data through the same pipeline | Python, pandas, vectorized + event-driven modes |
+| Forward-Test Runner | Continuously runs a strategy against live data in paper mode | Python, scheduler (Celery/Arq) |
+| Analytics Service | Computes performance metrics, generates reports | Python, pandas |
+| Notification Service | Emits alerts (email/webhook/push) | Python, Celery/Arq |
+| Database | Persists relational + time-series data | PostgreSQL 16 + TimescaleDB extension |
+| Cache/Queue | Caching, pub/sub, background job queue | Redis 7 |
+| Object Storage | Stores trained model artifacts, generated reports | S3-compatible (MinIO for self-hosted, S3 in cloud) |
+
+Each container above maps to a Python package under `backend/app/` (see `CLAUDE.md` §Folder Structure) in later implementation phases; the Frontend is a separate deployable.
+
+---
+
+## 4. Backend
+
+- **Framework:** FastAPI (async), served via Uvicorn/Gunicorn workers.
+- **Layering (per module):** `api/` (HTTP/WS routers, thin) → `services/` (use-case orchestration) → `domain/` (entities, business rules) → `repositories/` (persistence, hides SQLAlchemy) → `adapters/` (external systems: exchanges, Claude, notification providers).
+- **Dependency direction:** `api → services → domain ← repositories`. Domain layer has zero framework/DB imports (plain Python + Pydantic), so business rules are unit-testable without a database.
+- **Config:** `pydantic-settings`, environment-variable driven, per-environment `.env` files (never committed — see `SECURITY.md`), validated at startup.
+- **Background work:** Celery or Arq (decision pending in `DECISIONS.md`) for scheduled jobs — market data backfill, forward-testing loop, forecasting model inference, notification dispatch.
+- **Real-time:** WebSocket endpoints for live price ticks, order/position updates, and decision-pipeline events to the frontend.
+
+## 5. Exchange Integration Layer
+
+Core abstraction: `IExchangeAdapter` (Python `Protocol`/ABC), defined once in `backend/app/exchanges/base.py`. Minimum contract:
+
+- `get_account_balance() -> AccountBalance`
+- `get_ticker(symbol) -> Ticker`
+- `get_orderbook(symbol, depth) -> OrderBook`
+- `get_ohlcv(symbol, interval, start, end) -> list[Candle]`
+- `place_order(order: OrderRequest) -> OrderResult`
+- `cancel_order(order_id) -> bool`
+- `get_order_status(order_id) -> OrderStatus`
+- `subscribe_market_data(symbols, callback) -> Subscription` (WebSocket streaming)
+- `subscribe_account_updates(callback) -> Subscription`
+
+All request/response types are exchange-neutral domain models (`OrderRequest`, `Ticker`, `Candle`, etc.), defined once in `backend/app/domain/market.py` and `backend/app/domain/trading.py`. Each adapter translates between exchange-native payloads and these shared models — translation logic never leaks upstream.
+
+**CoinDCX Adapter** (`backend/app/exchanges/coindcx/`) is the first and, for the initial release, only concrete implementation. It handles CoinDCX-specific auth (HMAC signing), REST rate limits, WebSocket reconnection/backoff, and error-code mapping to a shared `ExchangeError` hierarchy.
+
+**Adding a new exchange** (future work) means: implement `IExchangeAdapter`, register it in the adapter factory/registry keyed by exchange name, add exchange-specific config schema. No other module changes.
+
+An `ExchangeAdapterFactory` resolves the active adapter(s) from configuration at runtime, so a user/account can be bound to a specific exchange without conditional logic scattered through the codebase.
+
+## 6. Market Data
+
+- **Ingestion:** Live ticks/orderbook via CoinDCX WebSocket; historical OHLCV backfill via REST, on a schedule and on-demand for backtesting.
+- **Normalization:** All incoming data converted to the shared `Candle`/`Ticker`/`Trade` domain models before persistence — currency pairs, timestamps (UTC, epoch ms), and precision are normalized at the adapter boundary.
+- **Storage:** TimescaleDB hypertables for OHLCV and tick data (efficient time-range queries, retention policies, continuous aggregates for multi-timeframe candles). Redis for hot/last-value caching (current ticker, orderbook snapshot).
+- **Consistency:** A single "market data service" owns writes; all other services read via repository interfaces, never touching exchange APIs directly for data already ingested.
+
+## 7. Strategy Engine
+
+- Strategies are pluggable classes implementing a shared `IStrategy` interface: given a market-data window + indicator set, produce a `StrategySignal` (`BUY`/`SELL`/`HOLD`, strength 0–1, rationale).
+- **Technical indicators** are computed via a shared indicator library (moving averages, RSI, MACD, Bollinger Bands, ATR, volume profile, etc.), cached per timeframe to avoid recomputation across strategies.
+- Strategies are configuration-driven (parameters stored in DB, versioned) so the same code can back multiple tuned strategy instances.
+- Strategies never place orders directly — they only emit `StrategySignal`s consumed by the Decision Pipeline.
+
+## 8. Forecasting Engine
+
+- Houses **pre-trained** forecasting models (e.g., gradient-boosted trees or sequence models such as LSTM/Temporal Fusion Transformer) that output a directional/price forecast with a confidence interval over a defined horizon.
+- Model lifecycle: training happens offline (research environment, not the production request path); production only loads versioned, validated artifacts from object storage via a model registry.
+- Inference is served through a `ForecastingService` with a stable interface (`predict(symbol, horizon) -> Forecast`) so the model implementation (library, architecture) can change without touching callers.
+- Forecast output is one more signal into the Decision Pipeline — it is never treated as ground truth.
+
+## 9. Decision Pipeline
+
+The Decision Pipeline is the single place where trade intent is formed. It is a pure orchestration layer with no side effects beyond producing a `TradeDecision` and its audit record.
+
+### 9.1 Inputs
+- One or more `StrategySignal`s (Technical/Strategy Engine, §7)
+- Zero or more `Forecast`s (Forecasting Engine, §8)
+- Zero or one `AdvisoryOpinion` (AI Advisory Layer, §9.4) — optional, disabled by default in Live mode until explicitly enabled per strategy
+- Current `Portfolio` state and `RiskProfile` (Risk Engine, §10)
+
+### 9.2 Aggregation
+A configurable **Signal Aggregator** combines inputs using an explicit, documented weighting/voting scheme (initial default: weighted score with per-source configurable weights; the exact formula is a `DECISIONS.md` entry, not hardcoded folklore). The aggregator outputs a `TradeDecision`: action, target size, confidence, and the full list of contributing signals with their individual verdicts — for auditability.
+
+### 9.3 Risk Gate (non-bypassable)
+Every `TradeDecision`, regardless of confidence, passes through the Risk Engine before reaching the Execution Engine. The Risk Engine can only downgrade or veto a decision, never upgrade one.
+
+### 9.4 AI Advisory Layer (Claude)
+- Invoked asynchronously and independently of the core deterministic pipeline so a Claude outage or latency spike never blocks trading.
+- Produces a structured `AdvisoryOpinion` (stance, confidence, rationale text) from a well-defined prompt over market context — not free-form chat.
+- Responses are cached per symbol/timeframe/window to control cost and avoid redundant calls.
+- Configurable per strategy: `advisory_enabled: bool`, `advisory_weight: float`. Default weight is low; a strategy can disable it entirely and remain fully functional.
+- All prompts and responses are logged for auditability, with secrets/PII excluded from what is sent to the API.
+
+### 9.5 Output
+`TradeDecision` records are persisted immutably (append-only Decision Audit Log) whether or not they result in an order, so every "why did/didn't we trade" question is answerable from data.
+
+## 10. Risk Engine
+
+Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.md` for full detail). Responsibilities:
+- Per-trade position sizing (fixed-fractional / volatility-adjusted).
+- Portfolio-level exposure caps (per asset, per strategy, total).
+- Max daily loss / drawdown circuit breaker (auto-flatten and disable trading on breach).
+- Stop-loss / take-profit enforcement and trailing-stop management.
+- Mandatory kill switch (manual and automatic) that halts all new order placement platform-wide.
+- Separate, independently configurable risk limits for Demo, Forward-Test, and Live modes — Live is never permitted looser limits than Forward-Test used to validate the strategy.
+
+## 11. Execution Engine
+
+- Order Management System responsible for translating an approved `TradeDecision` into exchange orders via the Exchange Adapter Layer.
+- Idempotent order submission (client order IDs), retry with backoff on transient errors, reconciliation loop against exchange order state.
+- Mode-aware: `DEMO` (simulated fills against live market data, no exchange calls that place real orders), `FORWARD_TEST` (same as Demo but running unattended/continuously against a candidate strategy), `LIVE` (real orders via CoinDCX).
+- Partial fills, cancellations, and exchange-side rejections are modeled explicitly and surfaced to Portfolio and Notification services.
+
+## 12. Backtesting Engine
+
+- Replays historical market data through the *same* Strategy Engine, Forecasting Engine (using point-in-time model versions, no look-ahead), Decision Pipeline, and Risk Engine as live trading — the only swapped component is the Execution Engine, replaced with a `SimulatedExecutionAdapter` that models fills, slippage, and fees.
+- Supports vectorized backtests for fast iteration and event-driven backtests for realistic order-by-order simulation.
+- Enforces no-look-ahead-bias by construction (data access is windowed by simulation clock, not full-series indexing).
+- Produces the same Analytics/Performance report format used for Forward-Test and Live, so results are directly comparable across modes.
+
+## 13. Forward Testing
+
+- Automated, continuous paper-trading validation of a candidate strategy against live market data before it is allowed to run Live.
+- Uses the real-time Market Data Service and full Decision Pipeline + Risk Engine; execution is simulated (same `SimulatedExecutionAdapter` as Backtesting, but fed live rather than historical data).
+- A strategy must meet configurable promotion criteria (minimum Forward-Test duration, performance thresholds, risk-limit compliance) before it can be enabled for Live trading — enforced by policy, not just convention.
+
+## 14. Portfolio Management
+
+- Tracks holdings, cash/stablecoin balances, open positions, realized/unrealized PnL, and historical equity curve per account and per strategy.
+- Reconciles internal state against exchange-reported balances on a schedule to detect drift.
+- Provides the data backbone for Analytics and the frontend Portfolio dashboard.
+
+## 15. Analytics
+
+- Computes standard performance metrics: total return, CAGR, Sharpe/Sortino ratio, max drawdown, win rate, profit factor, average trade duration, exposure time.
+- Same computation code path is used for Backtest, Forward-Test, and Live results, so a strategy's paper and live performance are apples-to-apples comparable.
+- Exposes results via API for the dashboard and as exportable reports (CSV/PDF, later phase).
+
+## 16. Dashboard (Frontend)
+
+- React + TypeScript SPA (Next.js) served separately from the API.
+- Key views: Live/Demo trading blotter, Portfolio & PnL, Strategy configuration & lifecycle (Draft → Backtest → Forward-Test → Live), Backtest runner & results, Risk configuration & circuit-breaker status, Decision Audit explorer (why a trade did/didn't happen), Alerts/notifications center.
+- Talks to the Backend API exclusively via versioned REST endpoints and a single authenticated WebSocket channel for real-time updates — no direct DB or exchange access from the frontend.
+- Component library and state management approach to be finalized in a `DECISIONS.md` entry before frontend implementation begins.
+
+## 17. Authentication & Authorization
+
+- JWT-based session auth (short-lived access token + refresh token), password hashing via Argon2/bcrypt.
+- Role-Based Access Control: `admin`, `trader`, `viewer` roles at minimum, enforced at the API layer.
+- Exchange API keys are stored encrypted at rest (envelope encryption; see `SECURITY.md`), scoped per user account, never logged or returned in API responses.
+- MFA (TOTP) planned for accounts enabled for Live trading, enforced before Live mode can be toggled on.
+
+## 18. Deployment
+
+- **Dev:** `docker-compose` bringing up API, frontend, PostgreSQL/TimescaleDB, Redis, and (optionally) MinIO for local object storage.
+- **CI:** GitHub Actions — lint, type-check, unit/integration tests, build images, on every PR.
+- **Prod (target, later phase):** Containerized services on Kubernetes (or a managed container platform), with separate deployments per service where it earns its keep (API, background workers, forward-test runner), horizontal scaling on the stateless API tier, managed PostgreSQL/Timescale and Redis.
+- Full detail in `DEPLOYMENT.md`.
+
+## 19. Security
+
+- Defense in depth: input validation at API boundary, parameterized queries only (SQLAlchemy ORM, no raw string SQL), secrets never in source control, least-privilege DB roles, encrypted exchange credentials, audit logging of all trading and configuration-changing actions, rate limiting on public endpoints.
+- Full detail in `SECURITY.md`.
+
+## 20. Future Scaling
+
+- **Multi-exchange:** already designed for via the adapter pattern (§5); adding an exchange is additive.
+- **Multi-user/multi-tenant:** domain models and DB schema are account-scoped from day one, even though the initial release may target a single operator, to avoid a costly later migration.
+- **Horizontal scaling:** stateless API/worker processes behind a load balancer; market data ingestion and forward-test runners are designed as independently scalable background services, not tied to API process lifecycle.
+- **Model scaling:** forecasting inference isolated behind `ForecastingService` so it can move to a dedicated GPU-backed service later without touching callers.
+- **Event-driven evolution:** internal domain events (order filled, risk breach, decision made) are structured today so a message bus (e.g., Redis Streams → Kafka later) can be introduced without redesigning producers/consumers.
+
+---
+
+## References
+- `PROJECT_CONTEXT.md` — current status snapshot
+- `RISK_ENGINE.md` — full risk engine specification
+- `DATABASE.md` — schema design
+- `API_REFERENCE.md` — endpoint catalog (populated as endpoints are built)
+- `DEPLOYMENT.md` — environment and infra detail
+- `SECURITY.md` — security controls and threat model
+- `DECISIONS.md` — architecture decision records
