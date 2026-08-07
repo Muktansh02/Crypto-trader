@@ -70,6 +70,12 @@ select = ["E", "F", "I", "UP", "B"]
 # footgun this rule otherwise guards against.
 ignore = ["B008"]
 
+[tool.ruff.lint.per-file-ignores]
+# Alembic migrations contain long single-line SQL statements (raw TimescaleDB
+# hypertable/retention-policy calls); wrapping them risks introducing a typo
+# in executed DDL for no readability benefit.
+"alembic/versions/*.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.11"
 ignore_missing_imports = true

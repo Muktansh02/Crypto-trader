@@ -24,7 +24,7 @@ def _candles_payload(candles):
 
 
 def test_health():
-    resp = client.get("/health")
+    resp = client.get("/api/v1/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
 

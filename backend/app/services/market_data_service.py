@@ -57,8 +57,13 @@ class MarketDataService:
         self.orderbook_sample_interval_seconds = orderbook_sample_interval_seconds
 
         self._orderbook_managers: dict[str, OrderBookStateManager] = {}
-        self._last_ticker_sample_at: dict[str, float] = {}
-        self._last_orderbook_sample_at: dict[str, float] = {}
+        # `None` means "never sampled yet" — deliberately not `0.0`, since
+        # `time.monotonic()`'s reference point is undefined (often
+        # system-uptime-relative, not epoch-relative) and can itself be
+        # smaller than a configured sample interval early after process
+        # start, which would wrongly throttle the very first sample.
+        self._last_ticker_sample_at: dict[str, float | None] = {}
+        self._last_orderbook_sample_at: dict[str, float | None] = {}
 
     def orderbook_manager(self, symbol: str) -> OrderBookStateManager:
         exchange = self.exchange_client.exchange_name
@@ -149,8 +154,8 @@ class MarketDataService:
             )
 
         now = time.monotonic()
-        last = self._last_orderbook_sample_at.get(book.symbol, 0.0)
-        if now - last < self.orderbook_sample_interval_seconds:
+        last = self._last_orderbook_sample_at.get(book.symbol)
+        if last is not None and now - last < self.orderbook_sample_interval_seconds:
             return
         self._last_orderbook_sample_at[book.symbol] = now
         async with self.session_factory() as session:
@@ -174,8 +179,8 @@ class MarketDataService:
             )
 
         now = time.monotonic()
-        last = self._last_ticker_sample_at.get(ticker.symbol, 0.0)
-        if now - last < self.ticker_sample_interval_seconds:
+        last = self._last_ticker_sample_at.get(ticker.symbol)
+        if last is not None and now - last < self.ticker_sample_interval_seconds:
             return
         self._last_ticker_sample_at[ticker.symbol] = now
         async with self.session_factory() as session:

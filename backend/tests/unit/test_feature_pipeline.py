@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from app.domain.market import MarketDataWindow
 from app.strategies.features.pipeline import (
     DataQualityIssue,
     compute_features,
     validate_market_data,
 )
+from app.strategies.market_types import MarketDataWindow
 from tests.fixtures.sample_candles import trending_candles, window_from
 
 

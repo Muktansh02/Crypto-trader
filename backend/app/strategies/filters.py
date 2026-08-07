@@ -23,14 +23,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from app.domain.market import MarketDataWindow
 from app.domain.position import PositionState
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
-from app.strategies.features.pipeline import (
-    DataQualityIssue,
-    FeatureSet,
-    validate_market_data,
-)
+from app.strategies.features.pipeline import DataQualityIssue, FeatureSet, validate_market_data
+from app.strategies.market_types import MarketDataWindow
 
 _TRADE_OPENING = (SignalAction.BUY, SignalAction.SELL)
 
@@ -88,14 +84,16 @@ class SignalFilterChain:
         if cfg.compatible_regimes and signal.regime not in cfg.compatible_regimes:
             return self._downgrade(
                 signal,
-                f"REGIME_INCOMPATIBLE: signal regime {signal.regime} not in {cfg.compatible_regimes}",
+                f"REGIME_INCOMPATIBLE: signal regime {signal.regime} "
+                f"not in {cfg.compatible_regimes}",
             )
 
         if signal.action in _TRADE_OPENING:
             if signal.strength.model_confidence < cfg.min_confidence:
                 return self._downgrade(
                     signal,
-                    f"LOW_CONFIDENCE: {signal.strength.model_confidence:.2f} < {cfg.min_confidence}",
+                    f"LOW_CONFIDENCE: {signal.strength.model_confidence:.2f} "
+                    f"< {cfg.min_confidence}",
                 )
 
             if cfg.min_reward_risk_ratio is not None:
@@ -121,7 +119,8 @@ class SignalFilterChain:
                     if atr_pct > cfg.max_volatility_atr_pct:
                         return self._downgrade(
                             signal,
-                            f"EXCESSIVE_VOLATILITY: ATR%% {atr_pct:.2f} > {cfg.max_volatility_atr_pct}",
+                            f"EXCESSIVE_VOLATILITY: ATR% {atr_pct:.2f} "
+                            f"> {cfg.max_volatility_atr_pct}",
                         )
 
         state = self._state.setdefault((signal.strategy_id, signal.market), _StrategyMarketState())

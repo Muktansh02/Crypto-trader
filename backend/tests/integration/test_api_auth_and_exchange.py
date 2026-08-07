@@ -133,13 +133,18 @@ def test_connect_with_bad_credentials_is_rejected_and_not_stored(authed_client):
 def test_no_live_order_placement_endpoints_exist(client):
     # Phase 5 legitimately adds *simulated* order-management endpoints under
     # /api/v1/demo/* (and /api/v1/backtests, /api/v1/replay/*, which drive
-    # the same simulated engine) — see app/execution/demo_engine.py. This
+    # the same simulated engine) — see app/execution/demo_engine.py. The
+    # Strategy & Signal Intelligence Engine also adds POST endpoints under
+    # /api/v1/signals/*, /api/v1/regimes/*, and /api/v1/backtests/run — these
+    # are stateless, in-memory computations only (see
+    # tests/security/test_strategy_engine_isolation.py): no DB, no exchange
+    # client, no order/credential access, so they're allowed here too. This
     # test's job is narrower and still critical: no mutating endpoint may
-    # exist ANYWHERE outside that simulated-only allowlist plus the
-    # pre-existing auth/exchange-connection endpoints. In particular, no
-    # path under /api/v1/exchange/* (the only prefix wired to a real
-    # ExchangeReadOnlyClient/CoinDCXProvider) may accept an order. See also
-    # tests/security/test_no_live_execution.py for the engine-level proof.
+    # exist ANYWHERE outside that simulated-only/computation-only allowlist
+    # plus the pre-existing auth/exchange-connection endpoints. In
+    # particular, no path under /api/v1/exchange/* (the only prefix wired to
+    # a real ExchangeReadOnlyClient/CoinDCXProvider) may accept an order. See
+    # also tests/security/test_no_live_execution.py for the engine-level proof.
     openapi = client.get("/openapi.json").json()
     paths = openapi["paths"]
     mutating_methods = {"post", "put", "patch"}
@@ -149,7 +154,13 @@ def test_no_live_order_placement_endpoints_exist(client):
         "/api/v1/exchange/connect",
         "/api/v1/exchange/verify",
     }
-    simulated_only_prefixes = ("/api/v1/demo/", "/api/v1/backtests", "/api/v1/replay/")
+    simulated_only_prefixes = (
+        "/api/v1/demo/",
+        "/api/v1/backtests",
+        "/api/v1/replay/",
+        "/api/v1/signals/",
+        "/api/v1/regimes/",
+    )
 
     for path, methods in paths.items():
         if (

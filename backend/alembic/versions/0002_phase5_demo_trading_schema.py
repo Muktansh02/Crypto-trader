@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0002"
@@ -29,7 +30,9 @@ def upgrade() -> None:
     op.create_table(
         "demo_accounts",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("name", sa.String(255), nullable=False),
         sa.Column("exchange_name", sa.String(50), nullable=False),
         sa.Column("base_currency", sa.String(20), nullable=False),
@@ -73,7 +76,12 @@ def upgrade() -> None:
         "demo_orders",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("client_order_id", sa.Uuid(), nullable=False),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("side", sa.String(10), nullable=False),
         sa.Column("order_type", sa.String(20), nullable=False),
@@ -102,8 +110,18 @@ def upgrade() -> None:
     op.create_table(
         "demo_fills",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("order_id", sa.Uuid(), sa.ForeignKey("demo_orders.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "order_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_orders.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("side", sa.String(10), nullable=False),
         sa.Column("quantity", QUANTITY, nullable=False),
@@ -124,7 +142,12 @@ def upgrade() -> None:
     op.create_table(
         "demo_positions",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("quantity", QUANTITY, nullable=False),
         sa.Column("average_entry_price", PRICE, nullable=False),
@@ -139,7 +162,12 @@ def upgrade() -> None:
     op.create_table(
         "demo_trades",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("side", sa.String(10), nullable=False),
         sa.Column("order_type", sa.String(20), nullable=False),
@@ -164,7 +192,12 @@ def upgrade() -> None:
     op.create_table(
         "demo_portfolio_snapshots",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("time", sa.DateTime(timezone=True), nullable=False),
         sa.Column("cash_value", PRICE, nullable=False),
         sa.Column("asset_value", PRICE, nullable=False),
@@ -176,13 +209,17 @@ def upgrade() -> None:
         sa.Column("return_pct", PRICE, nullable=False),
     )
     op.create_index(
-        "ix_demo_portfolio_snapshots_account_time", "demo_portfolio_snapshots", ["account_id", "time"]
+        "ix_demo_portfolio_snapshots_account_time",
+        "demo_portfolio_snapshots",
+        ["account_id", "time"],
     )
 
     op.create_table(
         "backtests",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("name", sa.String(255), nullable=True),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("interval", sa.String(10), nullable=False),
@@ -218,7 +255,12 @@ def upgrade() -> None:
     op.create_table(
         "backtest_trades",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("backtest_id", sa.Uuid(), sa.ForeignKey("backtests.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "backtest_id",
+            sa.Uuid(),
+            sa.ForeignKey("backtests.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("side", sa.String(10), nullable=False),
         sa.Column("order_type", sa.String(20), nullable=False),
@@ -243,7 +285,12 @@ def upgrade() -> None:
     op.create_table(
         "backtest_equity_points",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("backtest_id", sa.Uuid(), sa.ForeignKey("backtests.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "backtest_id",
+            sa.Uuid(),
+            sa.ForeignKey("backtests.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("time", sa.DateTime(timezone=True), nullable=False),
         sa.Column("portfolio_value", PRICE, nullable=False),
     )
@@ -254,9 +301,14 @@ def upgrade() -> None:
     op.create_table(
         "market_replay_sessions",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
         sa.Column(
-            "demo_account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=True
+            "user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
+        sa.Column(
+            "demo_account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=True,
         ),
         sa.Column("symbol", sa.String(50), nullable=False),
         sa.Column("interval", sa.String(10), nullable=False),
@@ -277,9 +329,17 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("time", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
-            "account_id", sa.Uuid(), sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"), nullable=True
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("demo_accounts.id", ondelete="CASCADE"),
+            nullable=True,
         ),
-        sa.Column("backtest_id", sa.Uuid(), sa.ForeignKey("backtests.id", ondelete="CASCADE"), nullable=True),
+        sa.Column(
+            "backtest_id",
+            sa.Uuid(),
+            sa.ForeignKey("backtests.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
         sa.Column("event_type", sa.String(50), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
     )

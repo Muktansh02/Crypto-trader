@@ -10,10 +10,10 @@ CLOSE when price reverts back to/above the middle band while holding.
 
 from __future__ import annotations
 
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength, hold_signal
 from app.strategies.base import IStrategy, ParameterSpec, ParameterType, StrategyContext
 from app.strategies.features.pipeline import FeatureSet
+from app.strategies.market_types import Timeframe
 from app.strategies.regime import RegimeConfig, detect_regime
 
 
@@ -130,7 +130,8 @@ class MeanReversionStrategy(IStrategy):
                 indicators_used=("Bollinger Bands", "RSI", "ADX", "ATR"),
                 regime=regime_result.regime,
                 reason=(
-                    f"close {close:.4f} <= lower band {bb_lower:.4f}; RSI {rsi:.1f} <= {rsi_oversold}; "
+                    f"close {close:.4f} <= lower band {bb_lower:.4f}; "
+                    f"RSI {rsi:.1f} <= {rsi_oversold}; "
                     f"regime {regime_result.regime} suitable for reversion"
                 ),
                 data_timestamp=data_ts,

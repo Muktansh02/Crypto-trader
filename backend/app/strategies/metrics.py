@@ -15,8 +15,8 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.domain.market import Candle
 from app.domain.signal import MarketRegime
+from app.strategies.market_types import Candle
 
 
 @dataclass(frozen=True)

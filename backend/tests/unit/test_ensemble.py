@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
 from app.strategies.ensemble import AggregationMethod, EnsembleConfig, aggregate
+from app.strategies.market_types import Timeframe
 
 NOW = datetime(2024, 1, 1, tzinfo=UTC)
 

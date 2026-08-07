@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.market import Timeframe
 from app.domain.position import PositionSide, PositionState, flat_position
 from app.domain.signal import SignalAction
 from app.strategies.base import StrategyContext, build_config
 from app.strategies.breakout import BreakoutStrategy
 from app.strategies.dca import DCAStrategy
+from app.strategies.market_types import Timeframe
 from app.strategies.mean_reversion import MeanReversionStrategy
 from app.strategies.momentum import MomentumStrategy
 from app.strategies.trend_following import TrendFollowingStrategy
@@ -170,8 +170,8 @@ def test_dca_respects_max_entries_via_schedule_state():
     ],
 )
 def test_every_strategy_rejects_config_for_a_different_strategy_id(cls):
-    from app.domain.market import utcnow
     from app.strategies.base import StrategyConfig
+    from app.strategies.market_types import utcnow
 
     bad_config = StrategyConfig(
         strategy_id="not-a-real-strategy",

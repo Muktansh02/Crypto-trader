@@ -97,7 +97,7 @@ class MarketDataWindow(BaseModel):
                     f"look-ahead violation: candle close_time {c.close_time} "
                     f"is after window as_of {self.as_of}"
                 )
-        for prev, cur in zip(self.candles, self.candles[1:]):
+        for prev, cur in zip(self.candles, self.candles[1:], strict=False):
             if cur.open_time <= prev.open_time:
                 raise ValueError("candles must be strictly increasing in open_time")
         return self

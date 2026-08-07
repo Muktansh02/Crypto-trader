@@ -20,10 +20,10 @@ import dataclasses
 import inspect
 from pathlib import Path
 
-from app.strategies.market_types import MarketDataWindow
 from app.domain.position import PositionState
 from app.domain.signal import Signal
 from app.strategies.base import StrategyContext
+from app.strategies.market_types import MarketDataWindow
 from app.strategies.security_guard import assert_no_forbidden_imports
 
 APP_STRATEGIES_DIR = Path(__file__).resolve().parents[2] / "app" / "strategies"

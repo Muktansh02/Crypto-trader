@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
-from app.domain.market import Candle, MarketDataWindow
 from app.strategies.features import indicators as ind
+from app.strategies.market_types import Candle, MarketDataWindow
 
 
 class DataQualityIssue(str, Enum):
@@ -150,7 +150,7 @@ def compute_features(window: MarketDataWindow, config: FeatureConfig | None = No
     sma_slow = ind.sma(closes, cfg.sma_slow_period)
 
     distance_from_sma_slow_pct: list[float | None] = [
-        ((c - s) / s * 100) if s else None for c, s in zip(closes, sma_slow)
+        ((c - s) / s * 100) if s else None for c, s in zip(closes, sma_slow, strict=False)
     ]
 
     return FeatureSet(

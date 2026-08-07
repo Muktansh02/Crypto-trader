@@ -5,6 +5,7 @@ import datetime as dt
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from app.core.config import Settings
 from app.db.base import Base
@@ -22,7 +23,15 @@ def settings() -> Settings:
 
 @pytest.fixture
 async def db_engine():
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    # StaticPool: a bare `:memory:` SQLite DB is private to a single DBAPI
+    # connection. Without pinning the engine's pool to one connection, each
+    # session_factory() checkout can land on a different (empty) in-memory
+    # database, silently losing writes made by an earlier session.
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+        connect_args={"check_same_thread": False},
+    )
     from app.db import models  # noqa: F401 - register models on Base.metadata
 
     async with engine.begin() as conn:

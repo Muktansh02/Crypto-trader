@@ -7,10 +7,10 @@ CLOSE when: momentum turns negative while holding.
 
 from __future__ import annotations
 
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength, hold_signal
 from app.strategies.base import IStrategy, ParameterSpec, ParameterType, StrategyContext
 from app.strategies.features.pipeline import FeatureSet
+from app.strategies.market_types import Timeframe
 
 
 class MomentumStrategy(IStrategy):

@@ -14,8 +14,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.domain.market import MarketDataWindow
 from app.strategies.features import indicators as ind
+from app.strategies.market_types import MarketDataWindow
 from tests.fixtures.sample_candles import trending_candles
 
 
@@ -100,10 +100,10 @@ def test_bollinger_prefix_stability():
     closes = [c.close for c in candles]
     full_u, full_m, full_l = ind.bollinger_bands(closes, 20)
     for cut in (30, 50, 79):
-        u, m, l = ind.bollinger_bands(closes[:cut], 20)
+        u, m, lo = ind.bollinger_bands(closes[:cut], 20)
         assert u == full_u[:cut]
         assert m == full_m[:cut]
-        assert l == full_l[:cut]
+        assert lo == full_l[:cut]
 
 
 def test_vwap_rolling_prefix_stability():

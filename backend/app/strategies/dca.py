@@ -18,7 +18,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength, hold_signal
 from app.strategies.base import (
     IStrategy,
@@ -28,6 +27,7 @@ from app.strategies.base import (
     StrategyContext,
 )
 from app.strategies.features.pipeline import FeatureSet
+from app.strategies.market_types import Timeframe
 
 
 @dataclass

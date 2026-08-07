@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = "0001"
@@ -45,7 +46,9 @@ def upgrade() -> None:
     op.create_table(
         "accounts",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "user_id", sa.Uuid(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("exchange_name", sa.String(50), nullable=False),
         sa.Column("display_name", sa.String(255), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -56,7 +59,13 @@ def upgrade() -> None:
     op.create_table(
         "exchange_credentials",
         sa.Column("id", sa.Uuid(), primary_key=True),
-        sa.Column("account_id", sa.Uuid(), sa.ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False, unique=True),
+        sa.Column(
+            "account_id",
+            sa.Uuid(),
+            sa.ForeignKey("accounts.id", ondelete="CASCADE"),
+            nullable=False,
+            unique=True,
+        ),
         sa.Column("exchange_name", sa.String(50), nullable=False),
         sa.Column("encrypted_api_key", sa.Text(), nullable=False),
         sa.Column("encrypted_api_secret", sa.Text(), nullable=False),
@@ -123,7 +132,9 @@ def upgrade() -> None:
         sa.Column("price", PRICE, nullable=False),
         sa.Column("quantity", QUANTITY, nullable=False),
         sa.Column("side", sa.String(10), nullable=False),
-        sa.UniqueConstraint("exchange", "symbol", "trade_id", name="uq_market_trades_exchange_symbol_trade_id"),
+        sa.UniqueConstraint(
+            "exchange", "symbol", "trade_id", name="uq_market_trades_exchange_symbol_trade_id"
+        ),
     )
     op.create_index("ix_market_trades_symbol_time", "market_trades", ["exchange", "symbol", "time"])
 
@@ -137,7 +148,11 @@ def upgrade() -> None:
         sa.Column("asks", sa.JSON(), nullable=False),
         sa.Column("sequence", sa.Integer(), nullable=True),
     )
-    op.create_index("ix_order_book_snapshots_symbol_time", "order_book_snapshots", ["exchange", "symbol", "time"])
+    op.create_index(
+        "ix_order_book_snapshots_symbol_time",
+        "order_book_snapshots",
+        ["exchange", "symbol", "time"],
+    )
 
     op.create_table(
         "ingestion_status",
@@ -154,7 +169,9 @@ def upgrade() -> None:
         sa.Column("last_error", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("exchange", "symbol", "interval", "mode", name="uq_ingestion_status_target"),
+        sa.UniqueConstraint(
+            "exchange", "symbol", "interval", "mode", name="uq_ingestion_status_target"
+        ),
     )
 
     op.create_table(
@@ -196,10 +213,26 @@ def upgrade() -> None:
             )
         # Retention policies (task spec §"Database Storage" — bounded, not
         # unbounded, high-frequency storage). Values documented in DATABASE.md.
-        op.execute(sa.text("SELECT add_retention_policy('market_trades', INTERVAL '90 days', if_not_exists => TRUE)"))
-        op.execute(sa.text("SELECT add_retention_policy('order_book_snapshots', INTERVAL '30 days', if_not_exists => TRUE)"))
-        op.execute(sa.text("SELECT add_retention_policy('ticker_snapshots', INTERVAL '30 days', if_not_exists => TRUE)"))
-        op.execute(sa.text("SELECT add_retention_policy('connection_events', INTERVAL '180 days', if_not_exists => TRUE)"))
+        op.execute(
+            sa.text(
+                "SELECT add_retention_policy('market_trades', INTERVAL '90 days', if_not_exists => TRUE)"
+            )
+        )
+        op.execute(
+            sa.text(
+                "SELECT add_retention_policy('order_book_snapshots', INTERVAL '30 days', if_not_exists => TRUE)"
+            )
+        )
+        op.execute(
+            sa.text(
+                "SELECT add_retention_policy('ticker_snapshots', INTERVAL '30 days', if_not_exists => TRUE)"
+            )
+        )
+        op.execute(
+            sa.text(
+                "SELECT add_retention_policy('connection_events', INTERVAL '180 days', if_not_exists => TRUE)"
+            )
+        )
 
 
 def downgrade() -> None:
