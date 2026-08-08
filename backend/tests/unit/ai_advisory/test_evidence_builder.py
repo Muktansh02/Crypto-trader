@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from app.ai_advisory.evidence import DataQualityStatus
 from app.ai_advisory.evidence_builder import build_evidence, signals_to_evidence
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime
+from app.strategies.market_types import Timeframe
 from tests.fixtures.sample_evidence import AS_OF, sample_domain_signal
 
 

@@ -160,7 +160,7 @@ class LLMIntelligenceEngine:
         config = self._deps.config
         last_error: Exception | None = None
         attempts = max(1, config.max_retries + 1)
-        for attempt in range(attempts):
+        for _attempt in range(attempts):
             started = time.monotonic()
             try:
                 response = await self._deps.provider.complete(request)

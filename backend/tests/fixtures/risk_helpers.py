@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from app.domain.market import Timeframe
 from app.domain.position import PositionSide, PositionState, flat_position
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
 from app.risk.context import RiskDecisionContext
+from app.strategies.market_types import Timeframe
 
 EPOCH = datetime(2024, 1, 1, 12, 0, 0, tzinfo=UTC)
 

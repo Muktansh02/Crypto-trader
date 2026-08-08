@@ -27,9 +27,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.domain.market import Timeframe
 from app.domain.position import PendingOrderState, PositionSide
 from app.domain.signal import MarketRegime, SignalAction
+from app.strategies.market_types import Timeframe
 
 EVIDENCE_SCHEMA_VERSION = "evidence-v1"
 

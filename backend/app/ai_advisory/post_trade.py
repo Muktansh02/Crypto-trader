@@ -40,7 +40,8 @@ from app.ai_advisory.validator import parse_llm_json
 class PostTradeAnalysisResult:
     analysis_id: str
     original_decision_id: str
-    status: str  # "VALID" | "REJECTED_INVALID_SCHEMA" | "PROVIDER_ERROR" | "BUDGET_EXCEEDED" | "RATE_LIMITED"
+    # "VALID" | "REJECTED_INVALID_SCHEMA" | "PROVIDER_ERROR" | "BUDGET_EXCEEDED" | "RATE_LIMITED"
+    status: str
     consistent_with_evidence: str | None = None
     misleading_evidence: tuple[str, ...] = ()
     missing_evidence: tuple[str, ...] = ()

@@ -64,7 +64,7 @@ def _evaluate_payload(**overrides: object) -> dict[str, object]:
 
 
 def test_health() -> None:
-    resp = client.get("/health")
+    resp = client.get("/api/v1/health")
     assert resp.status_code == 200
 
 

@@ -17,9 +17,9 @@ from pydantic import BaseModel
 
 from app.ai_advisory.config import AnalysisMode
 from app.ai_advisory.evidence import DataQualityStatus
-from app.domain.market import Timeframe
 from app.domain.position import PendingOrderState, PositionSide
 from app.domain.signal import MarketRegime, SignalAction
+from app.strategies.market_types import Timeframe
 
 
 class FreshnessIn(BaseModel):

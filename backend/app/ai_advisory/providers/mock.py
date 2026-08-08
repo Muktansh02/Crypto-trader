@@ -43,7 +43,9 @@ def _default_hold_payload(schema_name: str) -> dict[str, object]:
             "recommended_stop_zone": None,
             "recommended_take_profit_zone": None,
             "recommended_holding_period": "UNKNOWN",
-            "reasoning_summary": "Mock provider default: insufficient evidence, defaulting to HOLD.",
+            "reasoning_summary": (
+                "Mock provider default: insufficient evidence, defaulting to HOLD."
+            ),
             "uncertainty": 1.0,
             "warnings": ["mock-provider-default-response"],
             "data_quality": "INSUFFICIENT",

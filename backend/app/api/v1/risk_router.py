@@ -14,13 +14,13 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 
-from app.domain.market import Timeframe
 from app.domain.position import PendingOrderState, PositionSide, PositionState
 from app.domain.risk import CircuitBreakerType, RiskDecision
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
 from app.risk import config as risk_config
 from app.risk.context import RiskDecisionContext
 from app.risk.pipeline import RiskEngine
+from app.strategies.market_types import Timeframe
 
 from . import risk_schemas as schemas
 

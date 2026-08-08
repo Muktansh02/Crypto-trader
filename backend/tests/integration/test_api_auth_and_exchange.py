@@ -164,6 +164,17 @@ def test_no_live_order_placement_endpoints_exist(client):
         "/api/v1/signals/",
         "/api/v1/regimes/",
         "/api/v1/forecasting/",
+        # Risk Engine (merged from the phase-9-risk-engine branch, DECISIONS.md
+        # ADR-030): config/profile/evaluate/circuit-breakers/kill-switch are all
+        # in-memory bookkeeping on a RiskEngine that holds no exchange client and
+        # cannot place an order — see tests/security/test_risk_bypass.py and
+        # tests/security/test_risk_critical.py for the engine-level proof.
+        "/api/v1/risk/",
+        # AI Advisory (merged from the phase-8-llm-market-intelligence branch,
+        # DECISIONS.md ADR-031): analyze/decisions are in-memory only, produce a
+        # non-actionable LLMDecisionContext, and hold no exchange client — see
+        # tests/security/test_ai_advisory_boundary.py for the engine-level proof.
+        "/api/v1/ai/",
     )
 
     for path, methods in paths.items():

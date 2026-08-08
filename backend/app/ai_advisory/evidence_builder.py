@@ -25,9 +25,9 @@ from app.ai_advisory.evidence import (
     RiskContextEvidence,
     StrategySignalEvidence,
 )
-from app.domain.market import Timeframe
 from app.domain.position import PositionState
 from app.domain.signal import MarketRegime, Signal
+from app.strategies.market_types import Timeframe
 
 
 def signals_to_evidence(

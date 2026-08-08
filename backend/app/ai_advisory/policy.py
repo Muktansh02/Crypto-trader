@@ -117,7 +117,10 @@ class DefaultDecisionPolicy:
                 stance=PolicyStance.STRONG_AGREEMENT,
                 suggested_action=strategy_action,
                 agreement=agreement,
-                explanation=f"strategy and LLM both indicate {strategy_action.value}; agreement={agreement.score}",
+                explanation=(
+                    f"strategy and LLM both indicate {strategy_action.value}; "
+                    f"agreement={agreement.score}"
+                ),
             )
 
         if llm_action == SignalAction.HOLD or agreement.quality is DecisionQuality.CONFLICTED:

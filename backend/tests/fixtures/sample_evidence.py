@@ -17,8 +17,8 @@ from app.ai_advisory.evidence import (
     RiskContextEvidence,
     StrategySignalEvidence,
 )
-from app.domain.market import Timeframe
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
+from app.strategies.market_types import Timeframe
 
 AS_OF = datetime(2024, 6, 1, 12, 0, 0, tzinfo=UTC)
 

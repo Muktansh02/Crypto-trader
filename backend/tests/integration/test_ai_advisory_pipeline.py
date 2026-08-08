@@ -17,10 +17,10 @@ from app.ai_advisory.engine import EngineDependencies, LLMIntelligenceEngine
 from app.ai_advisory.evidence_builder import build_evidence
 from app.ai_advisory.policy import DefaultDecisionPolicy, PolicyStance
 from app.ai_advisory.providers.mock import MockLLMProvider
-from app.domain.market import Timeframe
 from app.domain.position import flat_position
 from app.domain.signal import SignalAction
 from app.strategies.base import StrategyContext, build_config
+from app.strategies.market_types import Timeframe
 from app.strategies.regime import detect_regime
 from app.strategies.registry import default_registry
 from tests.fixtures.sample_candles import trending_candles, window_from

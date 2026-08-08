@@ -49,7 +49,7 @@ def parse_llm_json(raw_content: str) -> dict[str, object]:
 
 def _reject_non_finite(value: object, field_name: str) -> None:
     if (
-        isinstance(value, (int, float))
+        isinstance(value, int | float)
         and not isinstance(value, bool)
         and (math.isnan(value) or math.isinf(value))
     ):
@@ -120,7 +120,8 @@ def _validate_long_zone_directionality(decision: LLMRawDecision, price: float) -
         )
     if target is not None and target[0] <= price:
         raise InvalidResponseError(
-            f"BUY recommended_take_profit_zone {target} must be entirely above current price {price}"
+            f"BUY recommended_take_profit_zone {target} must be entirely above "
+            f"current price {price}"
         )
 
 
@@ -133,5 +134,6 @@ def _validate_short_zone_directionality(decision: LLMRawDecision, price: float) 
         )
     if target is not None and target[1] >= price:
         raise InvalidResponseError(
-            f"SELL recommended_take_profit_zone {target} must be entirely below current price {price}"
+            f"SELL recommended_take_profit_zone {target} must be entirely below "
+            f"current price {price}"
         )
