@@ -153,6 +153,10 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
+## Cross-Cutting: Quantitative Research & Evaluation Laboratory (external task label "Phase 11", built this session — see `docs/research-lab.md`, `DECISIONS.md` ADR-032)
+
+This does not map onto any single phase above — it is a research/evaluation harness over Phases 4 (Strategy Engine), 5 (Risk Engine), 7 (Backtesting), 8 (Forecasting), and 9 (AI Advisory), answering "does this system have measurable predictive/trading value" by reusing all of them rather than building a new trading-system component. Implements an ablation ladder (baseline → strategy → +forecast → +LLM → +forecast+LLM → +full-Risk-Engine), chronological walk-forward evaluation, Monte Carlo/bootstrap uncertainty estimation, parameter sensitivity, a research-warnings engine, a DB-backed experiment registry, a CLI, an API, and a minimal dashboard. It does **not** substitute for Phase 10 (Decision Pipeline) below — its own `pipeline.py` wiring is research-only (historical/simulated backtests), never a live/demo order-placement path — nor for a real Forward-Test Runner (Phase 11 in *this file's own* numbering, still unstarted below; the Research Lab's backtest/forward-divergence check uses a walk-forward-window proxy in the interim, explicitly labeled as such).
+
 ## Phase 10 — Decision Pipeline (Signal Aggregation)
 
 - **Objectives:** Combine Strategy, Forecasting, Advisory, and Risk inputs into a single auditable `TradeDecision`.

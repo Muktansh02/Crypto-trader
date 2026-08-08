@@ -3,7 +3,7 @@
 This file is a living status snapshot. Update it at the end of every work session so the next session (Claude or human) can resume without re-deriving context. For narrative history of decisions, see `DECISIONS.md`; for the phase plan, see `ROADMAP.md`; for granular tasks, see `TASKS.md`.
 
 **Last updated:** 2026-08-08
-**Updated by:** Branch-consolidation session (Claude) — merged the two remaining independently-built branches, `phase-9-risk-engine` (external label "Phase 9", repo `ROADMAP.md` Phase 5) and `phase-8-llm-market-intelligence` (external label "Phase 8", repo `ROADMAP.md` Phase 9), onto the consolidated trunk (see `DECISIONS.md` ADR-030/ADR-031)
+**Updated by:** Research Lab session (Claude) — built the Quantitative Research & Evaluation Laboratory (external task label "Phase 11", see `DECISIONS.md` ADR-032) on top of the trunk a prior session consolidated (which merged `phase-9-risk-engine`, external label "Phase 9"/repo `ROADMAP.md` Phase 5, and `phase-8-llm-market-intelligence`, external label "Phase 8"/repo `ROADMAP.md` Phase 9 — see `DECISIONS.md` ADR-030/ADR-031)
 
 ---
 
@@ -49,6 +49,20 @@ Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecast
 
 138 of 600 backend tests are forecasting-specific (unit, integration, leakage, safety, reproducibility); 4 of 16 frontend tests cover the new `ForecastChart` component.
 
+## Research Lab (this session's deliverable — external task label "Phase 11")
+
+Built `backend/app/research/` — a Quantitative Research & Evaluation Laboratory determining whether the platform (Strategy Engine, Forecasting, AI Advisory, Risk Engine) has measurable predictive/trading value, reusing every one of those components rather than duplicating any of them. Full design: `docs/research-lab.md`; merge/design record: `DECISIONS.md` ADR-032.
+
+- **Ablation ladder** (A baseline → B strategy → C strategy+forecast → D strategy+LLM → E strategy+forecast+LLM → F full-risk-controlled), each variant driven by the identical `BacktestRunner`/`DemoExecutionEngine` execution machinery (fees/slippage/spread/synthetic liquidity) real Demo Trading and ordinary backtests use.
+- **No look-ahead**, enforced at three independent layers (structural `MarketDataWindow` validation, `MarketReplayEngine.window()` access-pattern, and an explicit integration test injecting wildly different future candles and proving the equity curve over the shared prefix is unaffected).
+- **Chronological temporal splitting** + expanding/rolling **walk-forward evaluation**; 5 baseline strategies (buy-and-hold, no-trade, naive-momentum, SMA-crossover, naive-forecast) implemented as real `IStrategy`s.
+- **Extended statistics**: drawdown-episode/tail-risk/trade-distribution/profit-concentration/exposure metrics beyond `app.backtesting.metrics`'s core suite, Monte Carlo trade-resampling, bootstrap confidence intervals, parameter sensitivity with an overfitting-risk flag — all following the existing "label unavailable, never fabricate" convention.
+- **Research warnings** (survivorship bias disclosed unconditionally on every experiment; insufficient-sample/overfitting/multiple-testing/profit-concentration/backtest-forward-divergence flagged when detected, never hidden) and a **DB-backed experiment registry** (`dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`, migration `0004`) with immutable-once-started config and a reproducibility fingerprint.
+- **API** (`/api/v1/research/*`), **CLI** (`python -m app.research.cli`), version-controlled **experiment configs** (`experiments/*.yaml`), and a minimal **dashboard** (`/research`, `/research/[id]`).
+- **Critical safety/correctness tests pass**: `tests/security/test_research_isolation.py` (no exchange/credential/live-execution import; `ExperimentConfig` cannot authorize >100% capital deployment) plus the task-spec-named CRITICAL tests — leakage, deterministic-synthetic-market backtest, fee, slippage, drawdown, reproducibility (`tests/integration/test_research_critical.py`, `tests/unit/research/test_metrics_ext.py`), a full-ablation-ladder smoke test exercising the forecast/LLM/Risk-Engine wiring (`tests/integration/test_research_ablation_smoke.py`), and a DB-backed API round-trip test (`tests/integration/test_research_api.py`).
+- **Real bugs found by this session's own tests before commit** (see `DECISIONS.md` ADR-032 for the full list): the `on_bar` hook was initially built but never passed to `BacktestRunner.run()` (no variant ever traded); `StrategyContext.as_of`/evidence timestamps read the optional, often-unset domain `Candle.close_time` directly instead of the always-resolved `MarketDataWindow.as_of`; the LLM evidence builder referenced a nonexistent `FeatureSet.atr_pct` field; `ForecastAwareStrategy` wrapping order meant `.initialize()` was called on the pre-wrap inner strategy, leaving the wrapper never initialized. All four are fixed and covered by regression tests.
+- **Known limitations** (documented, not hidden — see `docs/research-lab.md` §11/§18): no live Forward-Test Runner exists yet (repo `ROADMAP.md` Phase 11, unstarted) so the backtest/forward-divergence check uses the most recent walk-forward out-of-sample window as an explicitly-labeled proxy; no object storage (reports stored inline in Postgres); no async job queue (experiment runs are synchronous, matching `POST /api/v1/backtests`); no per-trade regime tracking yet (regime-diversity warning conservatively reports 1); no frontend unit tests for the two new pages (covered by the backend API test instead).
+
 ## Explicitly NOT Done
 
 - **No real exchange order placement anywhere** — `ExchangeProvider` has no order-placement method; `LIVE_TRADING_ENABLED` hard-clamped `False`; `LiveExecutionEngine` is a permanently disabled stub that raises unconditionally and imports nothing exchange-related. The Forecasting layer cannot reach this path either (see above).
@@ -57,25 +71,27 @@ Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecast
 - **No Forward Testing, Decision Pipeline signal aggregation, Portfolio/Analytics service, Notifications, Observability** — all still pending. AI Advisory (merged this session) exists but is not wired into an automated flow — see above.
 - **No vectorized backtest mode** — only event-driven (bar-by-bar) backtesting exists, and there are still **two independent backtest runners** (Strategy Engine's own `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) that are not yet unified — the forecasting layer's incremental-value test uses the Strategy Engine's runner specifically (ADR-026).
 - **Docker images not build-verified** — config-validated only (`docker compose config`); no Docker daemon in this session's sandbox.
-- **No automated forecast/strategy/risk/AI-advisory-driven demo order placement** — `ForecastAwareStrategy` exists and is tested but isn't wired to `DemoAccountService`; the Risk Engine and AI Advisory layer are likewise not wired in; that's the Decision Pipeline's job (Phase 10, unstarted).
+- **No automated forecast/strategy/risk/AI-advisory-driven demo order placement** — `ForecastAwareStrategy` exists and is tested but isn't wired to `DemoAccountService`; the Risk Engine and AI Advisory layer are likewise not wired in; that's the Decision Pipeline's job (Phase 10, unstarted). The Research Lab's own `research/pipeline.py` wires all of these together, but only for historical/simulated *research* runs, never for live/demo order placement — it is not a substitute for the Decision Pipeline.
+- **No live Forward-Test Runner** (repo `ROADMAP.md` Phase 11) — the Research Lab's backtest/forward-divergence check (`research/drift.py`) uses the most recent walk-forward out-of-sample window as an explicitly-labeled proxy instead. See `docs/research-lab.md` §11.
 
 ## Next Milestone
 
-All nine originally-fragmented phase branches are now merged onto one trunk. Per `ROADMAP.md`'s dependency ordering, the honest next steps are:
+All nine originally-fragmented phase branches are merged onto one trunk, and this session added the Quantitative Research & Evaluation Laboratory (external label "Phase 11", cross-cutting — see `DECISIONS.md` ADR-032) on top of it. Per `ROADMAP.md`'s dependency ordering, the honest next steps are unchanged by this session's work:
 1. **Phase 10 — Decision Pipeline** — the real integration point: wire the Strategy Engine, Forecasting, Risk Engine, and AI Advisory layer together into one automated flow, and make the Risk Engine (not just `BasicDemoRiskGate`) the mandatory gate in front of `DemoAccountService`'s order-placement path.
 2. **Finish Phase 1 — RBAC/MFA/refresh-token rotation** — reference designs exist on `phase-3-auth-vault`; still needs a deliberate merge (see `DECISIONS.md` ADR-023 for why it wasn't force-merged).
 3. **Unify the two backtest runners** (Strategy Engine's `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) before Phase 10 needs to reuse either.
 4. **Unify the two risk gates** (`BasicDemoRiskGate` vs. the fuller `RiskEngine`) — part of Phase 10 scope, called out separately since it's a hard prerequisite before Phase 12 (Live Trading) can even be considered.
+5. **Build the real Forward-Test Runner** (repo `ROADMAP.md` Phase 11) — once it exists, `research/drift.py` should be pointed at its real output instead of the walk-forward proxy.
 
 Confirm with the user before choosing which to start.
 
 ## Database Status
 
-Alembic migrations `0001`/`0002`/`0003` exist and create the schema through Phase 8's scope (`0003` adds `forecasts`/`forecast_evaluations` — see `DATABASE.md` §3.3). All three verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox).
+Alembic migrations `0001`–`0004` exist and create the schema through this session's scope (`0004` adds the Research Lab's `dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts` — see `DATABASE.md` §3.4). All four verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox).
 
 ## API Status
 
-Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above), `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*` (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, audit — merged this session, unauthenticated and in-memory; see `docs/risk-engine.md` §11), and `/api/v1/ai/*` (analyze, decisions, budget — merged this session, unauthenticated and in-memory; see `docs/llm-architecture.md` §14).
+Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above), `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*` (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, audit — unauthenticated and in-memory; see `docs/risk-engine.md` §11), `/api/v1/ai/*` (analyze, decisions, budget — unauthenticated and in-memory; see `docs/llm-architecture.md` §14), and `/api/v1/research/*` (experiments run/list/detail/report, compare — this session, authenticated and DB-persisted; see `docs/research-lab.md` §14).
 
 ## Deployment Status
 
@@ -83,7 +99,7 @@ CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.y
 
 ## Testing Status
 
-Backend: 600 pre-merge trunk tests + 124 Risk Engine tests + 141 AI Advisory tests (see `docs/risk-engine.md`/`docs/llm-architecture.md` — including real-thread concurrency tests proving atomic capital reservation, and adversarial prompt-injection tests) — re-run the full suite after this merge and update this line with the actual combined pass count before trusting it. `ruff check`, `black --check`, and `mypy app` were clean pre-merge; re-verify post-merge. Frontend: 16 tests (`vitest`), `next lint`, `tsc --noEmit`, and `next build` all passed pre-merge (neither merged branch touched frontend code). See `TESTING.md` for exact commands.
+Backend: 911/911 tests passing as of this session (600 pre-merge trunk + 124 Risk Engine + 141 AI Advisory from prior sessions, plus this session's Research Lab suite — `tests/security/test_research_isolation.py`, `tests/integration/test_research_critical.py`/`test_research_ablation_smoke.py`/`test_research_api.py`, `tests/unit/research/*`; see `docs/research-lab.md` §17). `ruff check`, `black --check`, and `mypy app` clean. Frontend: 16 tests (`vitest`, unchanged this session — no new component tests for `/research`, covered by the backend API test instead), `next lint`, `tsc --noEmit`, and `next build` all pass (the new `/research`/`/research/[id]` routes build cleanly). See `TESTING.md` for exact commands.
 
 ## Current Blockers
 
@@ -94,7 +110,7 @@ Backend: 600 pre-merge trunk tests + 124 Risk Engine tests + 141 AI Advisory tes
 
 ## How to Resume
 
-1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md` if touching Strategy, Risk, Forecasting, or AI Advisory.
+1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md`/`docs/research-lab.md` if touching Strategy, Risk, Forecasting, AI Advisory, or the Research Lab.
 2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes post-merge.
 3. `cd frontend && npm install && npm run build` to confirm the frontend still builds.
 4. Confirm scope with the user before starting the next phase — see "Next Milestone" above.

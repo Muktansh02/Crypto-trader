@@ -18,3 +18,4 @@ redis==5.2.1
 tenacity==9.0.0
 python-socketio[asyncio-client]==5.11.4
 aiohttp==3.11.11
+PyYAML==6.0.2

@@ -607,3 +607,84 @@ export async function getRecentForecasts(
 ): Promise<RecentForecastRow[]> {
   return request(`/forecasting/forecasts/${encodeURIComponent(market)}?limit=${limit}`);
 }
+
+// --- Research Lab (Phase 11 — Quantitative Research & Evaluation Laboratory) ---
+// Historical/simulated results only — see docs/research-lab.md. Nothing here
+// reflects a prediction or guarantee of future performance.
+
+export interface ResearchWarningRow {
+  category: string;
+  severity: string;
+  message: string;
+  created_at?: string;
+}
+
+export interface ExperimentSummary {
+  id: string;
+  experiment_id: string;
+  name: string;
+  description: string;
+  tags: string[];
+  status: string;
+  config_fingerprint: string;
+  git_commit: string | null;
+  software_version: string;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export async function listExperiments(): Promise<{ experiments: ExperimentSummary[] }> {
+  return request("/research/experiments");
+}
+
+export interface ExperimentRunSummary {
+  id: string;
+  run_type: string;
+  variant: string | null;
+  window_index: number | null;
+  status: string;
+  final_capital: string | null;
+  num_trades: number;
+  metrics: Record<string, number | null>;
+}
+
+export interface ExperimentDetail {
+  experiment: ExperimentSummary;
+  config: Record<string, unknown>;
+  runs: ExperimentRunSummary[];
+  warnings: ResearchWarningRow[];
+}
+
+export async function getExperiment(experimentId: string): Promise<ExperimentDetail> {
+  return request(`/research/experiments/${experimentId}`);
+}
+
+export async function runExperiment(
+  config: Record<string, unknown>
+): Promise<{
+  experiment: ExperimentSummary;
+  executive_summary: string;
+  warnings: ResearchWarningRow[];
+  variants_run: string[];
+}> {
+  return request("/research/experiments", { method: "POST", body: JSON.stringify(config) });
+}
+
+export interface RankingRow {
+  rank: number;
+  experiment_id: string;
+  label: string;
+  total_return_pct: string | null;
+  sortino_ratio: string | null;
+  max_drawdown_pct: string | null;
+}
+
+export async function compareExperiments(
+  experimentIds: string[]
+): Promise<{ criteria: string[]; ranking: RankingRow[] }> {
+  return request("/research/compare", {
+    method: "POST",
+    body: JSON.stringify({ experiment_ids: experimentIds }),
+  });
+}

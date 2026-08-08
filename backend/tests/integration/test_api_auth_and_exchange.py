@@ -175,6 +175,14 @@ def test_no_live_order_placement_endpoints_exist(client):
         # non-actionable LLMDecisionContext, and hold no exchange client — see
         # tests/security/test_ai_advisory_boundary.py for the engine-level proof.
         "/api/v1/ai/",
+        # Research Lab (Phase 11 — Quantitative Research & Evaluation
+        # Laboratory): experiments/compare only run historical backtests
+        # through the same simulated DemoExecutionEngine as /api/v1/backtests
+        # above, reading candles already stored in the DB — no exchange
+        # client, no credential access, no live order path — see
+        # tests/security/test_research_isolation.py for the package-level
+        # proof.
+        "/api/v1/research/",
     )
 
     for path, methods in paths.items():
