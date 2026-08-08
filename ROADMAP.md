@@ -2,7 +2,7 @@
 
 Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, and an Estimated Effort (rough sizing in engineer-weeks for a single senior full-stack engineer working solo; parallelizable across specialists as the team grows). Phases are intentionally sequential where risk demands it (e.g., Risk Engine before Live Trading) and can overlap where independent (e.g., Frontend Dashboard can start once core APIs stabilize, in parallel with Forecasting).
 
-Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see below). Phases 2 and 3 are complete. Phases 6 and 7 are complete (implemented ahead of Phases 4/5, at the explicit direction of an external task spec that only required their integration-boundary interfaces — see `DECISIONS.md` ADR-015 for the numbering mapping and ADR-019 for what "boundary only" means for Phases 4/5 below). Phases 4 and 5 are partially complete (integration-boundary interfaces + `BasicDemoRiskGate` only — no real strategies, no full Risk Engine). Phases 8–19 are pending and unstarted. See `PROJECT_CONTEXT.md` for the full current-state snapshot and `DECISIONS.md` ADR-009 through ADR-019 for the decisions made while implementing Phases 2/3/6/7.
+**This summary line predates several sessions' worth of work and is stale — see `PROJECT_CONTEXT.md` for the authoritative current-state snapshot and `CLAUDE.md` §3 for the phase-by-phase status.** As of the session that added Phase 10: Phases 0, 2, 3, 4, 6, 7, 8, and 10 are done (Phase 4/5's original "integration-boundary only" scope described below has since been superseded by real implementations — see `DECISIONS.md` ADR-020 onward). Phase 1 remains partially complete (RBAC/MFA/refresh-rotation still open). Phase 5 (Risk Engine) is real and now genuinely gates Decision-Pipeline-originated orders, but is not yet unified with `BasicDemoRiskGate` (ADR-033) or DB-backed. Phase 9 (AI Advisory) is real but not DB-backed/authenticated and not enabled by default in the orchestrator. Phases 11–19 are pending and unstarted. See `DECISIONS.md` ADR-009 through ADR-033 for the full decision history.
 
 ---
 
@@ -153,16 +153,17 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
-## Phase 10 — Decision Pipeline (Signal Aggregation)
+## Phase 10 — Decision Pipeline (Signal Aggregation) — Done, plus an Autonomous Demo Trading Orchestrator built on top
 
 - **Objectives:** Combine Strategy, Forecasting, Advisory, and Risk inputs into a single auditable `TradeDecision`.
 - **Deliverables:**
-  - Signal Aggregator with configurable, documented weighting/voting scheme.
-  - `TradeDecision` model + immutable Decision Audit Log persistence.
-  - Full wiring: all upstream signal sources → Aggregator → Risk Gate → Execution.
-- **Dependencies:** Phases 4, 5, 8, 9.
-- **Acceptance Criteria:** Every decision (traded or not) is reconstructable from the audit log, including each contributing signal and the risk check outcome; changing aggregation weights is a config change, not a code change.
-- **Estimated Effort:** 2–3 weeks.
+  - Signal Aggregator with configurable, documented weighting/voting scheme. — **Done**: `app.decision_pipeline.pipeline.DecisionPipeline` reuses `app.ai_advisory.policy.DefaultDecisionPolicy` as the aggregator (a deliberate reuse decision, not a new numeric-weight formula — see `DECISIONS.md` ADR-032).
+  - `TradeDecision` model + immutable Decision Audit Log persistence. — **Done**: `app.decision_pipeline.models.TradeDecision`; persisted as an append-only `ExecutionEvent` row per decision (reuses the existing table rather than adding a new one).
+  - Full wiring: all upstream signal sources → Aggregator → Risk Gate → Execution. — **Done**: Strategy → Forecast → AI Advisory → Aggregator → real `RiskEngine.evaluate()` → `DemoAccountService.place_order()`.
+- **Dependencies:** Phases 4, 5, 8, 9. All satisfied on the trunk before this phase started.
+- **Acceptance Criteria:** Every decision (traded or not) is reconstructable from the audit log, including each contributing signal and the risk check outcome — **met**, see `docs/autonomous-demo.md` §3 and `TradeDecision.to_audit_payload()`. Changing aggregation weights is a config change, not a code change — **partially met**: which `DecisionPolicy` implementation runs is pluggable (it's a `Protocol`), but `DefaultDecisionPolicy`'s own agreement thresholds are not yet externalized to config.
+- **Estimated Effort:** 2–3 weeks. Actual: one session, alongside the branch consolidation that was this same session's prerequisite work.
+- **Additionally delivered, beyond this phase's own listed scope** (external task label "Phase 10: Autonomous Demo Trading Orchestrator"): `app.orchestrator.trading_orchestrator.TradingOrchestrator` — a continuous, DEMO-ONLY loop driving the Decision Pipeline from polled market data, a deterministic (never LLM-gated) position monitor, reconciliation, an explicit bot state machine, and a control API at `/api/v1/orchestrator/bots`. See `docs/autonomous-demo.md` for the full design and explicit "Known Limitations" (no frontend dashboard, no multi-bot supervisor beyond a per-process registry, the two risk gates still not unified, and more) — this Orchestrator layer is not itself part of Phase 10's own deliverables above; it's additive scope this session also completed.
 
 ---
 

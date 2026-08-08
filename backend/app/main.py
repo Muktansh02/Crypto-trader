@@ -87,10 +87,21 @@ async def lifespan(app: FastAPI):
     # dependencies.
     app.state.forecasting_service = ForecastingService()
 
+    # Phase 10 — Autonomous Demo Trading Orchestrator. In-process only, keyed
+    # by bot_id — see app/api/v1/orchestrator_routes.py. No bot is started
+    # automatically; every bot starts STOPPED and requires an explicit
+    # POST .../start (assert_demo_only() runs on every start() call too).
+    app.state.orchestrator_registry = {}
+
     logger.info("app_startup", live_trading_enabled=settings.live_trading_enabled)
     try:
         yield
     finally:
+        from app.orchestrator.trading_orchestrator import TradingOrchestrator
+
+        for orchestrator in list(app.state.orchestrator_registry.values()):
+            if isinstance(orchestrator, TradingOrchestrator):
+                await orchestrator.stop()
         await market_provider.aclose()
         await engine.dispose()
         logger.info("app_shutdown")

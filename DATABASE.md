@@ -131,6 +131,8 @@ Play/pause/speed-controlled replay session state, persisted so a session survive
 ### `execution_events`
 Append-only execution/audit event log — durable counterpart to the in-process `EventBus` (`backend/app/events/bus.py`), which only lives for the duration of one request. `id`, `time`, `account_id` (FK, nullable), `backtest_id` (FK, nullable), `event_type`, `payload` (json).
 
+**Reused, not extended, for the Decision Pipeline (`ROADMAP.md` Phase 10, this session):** `app.decision_pipeline.pipeline.DecisionPipeline` writes one row per evaluation with `event_type="decision_pipeline_evaluated"` and `payload` = `TradeDecision.to_audit_payload()` (the strategy signal, forecast, AI decision, policy outcome, and risk decision, each serialized). No new table was added — `execution_events` already had exactly the right shape (append-only, JSON payload, keyed by `account_id`) for this audit trail, and reusing it means `GET /api/v1/orchestrator/bots/{id}/decisions` and the pre-existing Demo Trading order/fill events share one queryable log. See `app.db.demo_repository.list_execution_events` (new read helper) and `docs/autonomous-demo.md` §3.
+
 ## 3.3 Implemented (Phase 8 in repo `ROADMAP.md` terms — Forecasting)
 
 ### `forecasts`

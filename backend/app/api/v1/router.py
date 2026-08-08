@@ -11,6 +11,7 @@ from app.api.v1 import (
     forecasting_routes,
     health,
     markets,
+    orchestrator_routes,
     replay,
     strategy_routes,
 )
@@ -26,3 +27,4 @@ api_router.include_router(backtests.router)
 api_router.include_router(replay.router)
 api_router.include_router(strategy_routes.router)
 api_router.include_router(forecasting_routes.router)
+api_router.include_router(orchestrator_routes.router)

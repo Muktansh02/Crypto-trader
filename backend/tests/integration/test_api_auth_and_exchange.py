@@ -175,6 +175,12 @@ def test_no_live_order_placement_endpoints_exist(client):
         # non-actionable LLMDecisionContext, and hold no exchange client — see
         # tests/security/test_ai_advisory_boundary.py for the engine-level proof.
         "/api/v1/ai/",
+        # Autonomous Demo Trading Orchestrator (repo Phase 10): bot
+        # start/pause/stop/emergency-stop only ever drive DemoAccountService
+        # (never LiveExecutionEngine) via DecisionPipeline — see
+        # tests/security/test_orchestrator_demo_only.py for the engine-level
+        # proof, including a live-HTTP-transport monkeypatch behavioral test.
+        "/api/v1/orchestrator/",
     )
 
     for path, methods in paths.items():

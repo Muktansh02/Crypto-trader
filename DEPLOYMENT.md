@@ -89,4 +89,6 @@ Per `ROADMAP.md` Phase 17, no environment is permitted to enable real-funds Live
 
 ## 9. Status
 
-No infrastructure (docker-compose, CI, staging, production) exists yet — §2's local-dev commands are the only verified-executable part of this document today. §3 (CI Pipeline) and §4 onward remain target design. This document will be filled in further as Phases 1 and 18 are implemented.
+**This section predates the branch consolidation and is stale** — CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.yml`/`docker-compose.prod.yml` do exist on the trunk now (config-validated, not build-verified — no Docker daemon in this sandbox). See `PROJECT_CONTEXT.md` "Deployment Status" for the current, authoritative snapshot.
+
+**Autonomous Demo Trading Orchestrator (`ROADMAP.md` Phase 10, this session):** runs as background `asyncio` tasks inside the existing FastAPI/`uvicorn` process — no new Docker service or worker process is required to run a bot. This also means bots do not survive a process restart (demo account state itself, being DB-backed, is unaffected), and a bot's decision-evaluation work shares the same event loop as the API server's own request handling — mitigated by conservative default poll intervals (minimum 5s) and every pipeline call being genuinely `async`. See `docs/autonomous-demo.md` §13 for the full discussion, including why moving this to a dedicated worker (Celery/Arq — still an open `DECISIONS.md` question) would be the natural next step for a production deployment running many bots.

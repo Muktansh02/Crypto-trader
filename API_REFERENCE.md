@@ -121,7 +121,26 @@ Note: forecasting cannot originate a trade by itself. Its only path to influenci
 | GET | `/api/v1/ai/decisions/{id}` | Decision-inspector detail for one prior decision | viewer | **Implemented** (in-memory, no auth) |
 | GET | `/api/v1/ai/budget` | Current daily/monthly LLM spend vs. configured budget, cache hit/miss stats (no secrets) | viewer | **Implemented** (in-memory, no auth) |
 
-Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the Risk Engine (§6 above) before anything could reach execution — though as of this merge, that pass-through is not yet automated end-to-end either; see `DECISIONS.md` ADR-030/ADR-031 and `PROJECT_CONTEXT.md`.
+Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the Risk Engine (§6 above) before anything could reach execution. As of this session, that full pass-through *is* automated end-to-end for a bot that has AI Advisory enabled — see §6b below and `docs/autonomous-demo.md` §3 — though this `/api/v1/ai/analyze` endpoint itself remains a standalone, manually-invoked call, not driven by the orchestrator directly (the orchestrator builds its own evidence and calls the engine in-process, not via HTTP).
+
+## 6b. Autonomous Demo Trading Orchestrator (Implemented — `ROADMAP.md` Phase 10, this session)
+
+Mounted at `/api/v1/orchestrator`, behind the same JWT auth every other authenticated endpoint uses. Bots are held in-process only (`app.state.orchestrator_registry`), not persisted — a process restart loses running bots but never demo account state. See `docs/autonomous-demo.md` for the full design.
+
+| Method | Path | Description | Status |
+|---|---|---|---|
+| POST | `/api/v1/orchestrator/bots` | Create a bot (server-side-validated `BotConfig`); starts `STOPPED` | **Implemented** |
+| GET | `/api/v1/orchestrator/bots` | List the caller's bots + health | **Implemented** |
+| GET | `/api/v1/orchestrator/bots/{id}` | One bot's config + health | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/start` | `STOPPED`/`HALTED` -> `RUNNING`; runs `assert_demo_only()` first | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/pause` | `RUNNING`/`DEGRADED` -> `PAUSED` (position monitor keeps running) | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/resume` | `PAUSED` -> `RUNNING` | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/stop` | -> `STOPPED`; cancels background tasks, preserves open positions | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/emergency-stop` | Immediate halt + activates the real `RiskEngine.state.emergency_stop` | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/reset-emergency-stop` | Explicit reset — required before resuming after an emergency stop | **Implemented** |
+| GET | `/api/v1/orchestrator/bots/{id}/decisions` | Recent `TradeDecision` audit records (reads the `ExecutionEvent` table) | **Implemented** |
+
+Note: nothing under this prefix can place a *real* order — every bot only ever drives `DemoAccountService`/`DemoExecutionEngine`, never `LiveExecutionEngine`. See `tests/security/test_orchestrator_demo_only.py` for the layered proof, including a full bot lifecycle run with the shared HTTP transport monkeypatched to raise if ever called.
 
 ## 7. Orders & Execution — generic/Live (Planned — Phase 6, extended Phase 12)
 

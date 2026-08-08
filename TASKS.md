@@ -232,16 +232,41 @@ Note: the "AI Advisory / LLM Market Intelligence Engine" section above already i
 - [x] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading — done standalone (141 tests, see above)
 - [x] Update `ARCHITECTURE.md` §9.4, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed, pipeline-integrated version
 
-## Phase 10 — Decision Pipeline (not started)
+## Phase 10 — Decision Pipeline ✅ DONE (this session), plus an Autonomous Demo Trading Orchestrator built on top
 
-- [ ] Signal Aggregator implementation (weighting scheme per `DECISIONS.md`)
-- [ ] `TradeDecision` model
-- [ ] Immutable Decision Audit Log persistence
-- [ ] Full wiring: Strategy + Forecasting + Advisory + Risk → Decision
-- [ ] Tests: full audit reconstructability
-- [ ] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+- [x] Signal Aggregator implementation — reuses `app.ai_advisory.policy.DefaultDecisionPolicy` rather than a new weighting scheme (deliberate decision, see `DECISIONS.md` ADR-032)
+- [x] `TradeDecision` model — `app/decision_pipeline/models.py`
+- [x] Immutable Decision Audit Log persistence — one `ExecutionEvent` row per decision (reuses the existing table)
+- [x] Full wiring: Strategy + Forecasting + Advisory + Risk → Decision — `app/decision_pipeline/pipeline.py::DecisionPipeline.evaluate()`
+- [x] Tests: full audit reconstructability — `tests/integration/test_decision_pipeline.py` (4 tests: real BUY with bracket orders, HOLD, kill-switch rejection, missing-stop-loss rejection)
+- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+- [ ] Externalize `DefaultDecisionPolicy`'s agreement thresholds to config (currently code-level constants — "changing weights is a config change" acceptance criterion only partially met, see `ROADMAP.md` Phase 10)
 
-## Phase 11 — Forward Testing (not started)
+### Autonomous Demo Trading Orchestrator (additive, beyond Phase 10's own listed scope — external task label "Phase 10")
+
+- [x] `BotConfig`/`MarketConfig` — server-side-validated (pydantic) bot configuration, `app/orchestrator/config.py`
+- [x] `BotState` explicit state machine + `BotHealth` — `app/orchestrator/state.py`
+- [x] `assert_demo_only()` — third independent DEMO-ONLY layer, `app/orchestrator/safety.py`
+- [x] `MarketPoller` — REST candle polling, candle-close dedup, never treats an in-progress candle as finalized — `app/orchestrator/market_poller.py`
+- [x] `TradingOrchestrator` — start/pause/resume/stop/emergency_stop lifecycle, candle-close-triggered decision evaluation, deterministic position monitor, reconciliation loop — `app/orchestrator/trading_orchestrator.py`
+- [x] Control API — `/api/v1/orchestrator/bots*` — `app/api/v1/orchestrator_routes.py`
+- [x] 27 new tests (unit: candle dedup/state machine/config; integration: lifecycle + one real decision cycle; security: layered DEMO-ONLY proofs + AST import checks + live-HTTP-transport-monkeypatch behavioral test)
+- [x] Update `docs/autonomous-demo.md` (new), `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md`
+- [ ] Frontend dashboard (no frontend work done this session — API-only)
+- [ ] WebSocket/SSE push to a frontend (none exists anywhere in this trunk yet)
+- [ ] Unify `BasicDemoRiskGate` and `RiskEngine` into one gate (`DECISIONS.md` ADR-033)
+- [ ] WebSocket candle stream (currently REST polling only — CoinDCX WS manager covers ticker/order-book, not candles)
+- [ ] Multi-bot supervisor UI/API beyond the per-process registry (resource budgeting, priority scheduling, cross-bot dashboard)
+- [ ] Experiment-immutability tracking (`BotConfig.experiment_id` field exists; nothing snapshots/locks config once an experiment begins)
+- [ ] External alerting integrations (email/Telegram/Discord/web push) — internal structured-log + decisions-endpoint only today
+- [ ] Crash-recovery: a process restart loses `BotHealth`/task state (DB-backed demo account state is unaffected); no "recover and resume the exact bot that was running" flow
+- [ ] AI Advisory wiring into a bot by default — currently `ai_engine=None` unless explicitly injected
+
+See `docs/autonomous-demo.md` §16 for the complete "Known Limitations" list with full rationale for each item above.
+
+## Phase 11 — Forward Testing (not started — but see note)
+
+Note: `TradingOrchestrator` (Phase 10, above) is scheduler-driven and runs against real (polled) market data with demo execution — the substance of "forward testing" already exists via a regular bot run. What's genuinely missing is a dedicated mode/reporting layer, not the underlying mechanism:
 
 - [ ] Forward-Test Runner (scheduler-driven)
 - [ ] Promotion policy engine (duration + performance + risk compliance)

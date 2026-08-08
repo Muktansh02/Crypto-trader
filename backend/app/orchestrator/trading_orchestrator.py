@@ -65,6 +65,7 @@ class TradingOrchestrator:
         self._risk_engine = risk_engine
         self._market_client = market_client
         self._owner = owner
+        self.owner_id = owner.id
         self.health = BotHealth(markets=tuple(m.market for m in config.enabled_markets()))
 
         self._pipeline = DecisionPipeline(

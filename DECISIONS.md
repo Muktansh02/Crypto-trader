@@ -6,6 +6,20 @@ Format per entry: **Context → Decision → Consequences → Status**.
 
 ---
 
+## ADR-033: `RiskEngine` gate runs upstream of `DemoAccountService.place_order`, not injected into `DemoExecutionEngine`
+
+- **Context:** `ROADMAP.md` Phase 10's Decision Pipeline needs the full `RiskEngine` (position sizing, circuit breakers, kill switch — ADR-030) to gate every orchestrator-originated order, not just the narrower `BasicDemoRiskGate` already wired into `DemoExecutionEngine`. `DemoAccountService` has no constructor injection point for a custom `RiskGate`, and even if it did, `RiskGate.evaluate(ctx: RiskCheckContext)`'s contract doesn't carry a `Signal` (stop-loss/take-profit/regime/strategy-id) — `RiskEngine.evaluate(ctx: RiskDecisionContext)` needs one. Reshaping `RiskCheckContext` or `DemoExecutionEngine.submit_order`'s call site to carry a full `Signal` would mean changing already-tested execution code for a scope-limited feature.
+- **Decision:** `app.decision_pipeline.pipeline.DecisionPipeline` calls `RiskEngine.evaluate()` itself, upstream of `DemoAccountService.place_order()`, using the returned `approved_quantity`/`stop_loss`/`take_profit` to size the order it submits. `DemoExecutionEngine`/`BasicDemoRiskGate` are left completely unmodified and still run as a second, narrower affordability check on the actual order. Both gates are real, both run, but they are not unified into one.
+- **Consequences:** No changes to already-tested execution code; the full `RiskEngine`'s circuit breakers/kill switch/position sizing genuinely gate every orchestrator order now (closing the gap `RISK_ENGINE.md`/ADR-030 flagged), but the platform still has two separate risk gates rather than one canonical mandatory gate. Unifying them into a single `RiskGate` implementation remains open work — see `docs/autonomous-demo.md` §16.
+- **Status:** Accepted.
+
+## ADR-032: Decision Pipeline's "Signal Aggregator" reuses `DefaultDecisionPolicy`, not a new weighted-sum formula
+
+- **Context:** `ROADMAP.md` Phase 10 calls for a "Signal Aggregator with configurable, documented weighting/voting scheme," and `DECISIONS.md`'s own "Open Questions" section had flagged the exact weighting formula as still undecided, needing "a dedicated design spike with worked examples before implementation." Separately, `app.ai_advisory.policy.DefaultDecisionPolicy` (built in the AI Advisory branch, ADR-031) already implements exactly this: combining a deterministic strategy signal with an LLM opinion (and, via `compute_agreement`, a forecast) into one `PolicyOutcome`, with the task's own three worked examples as its test suite, and the ADR-004 guarantee that an LLM-only signal can never be sufficient.
+- **Decision:** `DecisionPipeline` uses `DefaultDecisionPolicy.combine()` as the Signal Aggregator, rather than building a second, competing weighted-sum aggregator. Forecast agreement is read through the same `DecisionEvidence`/`compute_agreement()` path AI Advisory already uses, not re-derived.
+- **Consequences:** Resolves the open "exact signal-aggregation weighting formula" question by explicitly choosing not to build a numeric-weight formula for this phase — agreement/stance-based combination is the adopted mechanism, already tested against the task's own worked examples. A future session wanting genuine per-source numeric weights (e.g. "forecast counts for 30%, LLM for 20%") would need to extend `DefaultDecisionPolicy` (or write an alternate `DecisionPolicy` implementation — it's already a `Protocol`) rather than starting from nothing.
+- **Status:** Accepted.
+
 ## ADR-031: AI Advisory branch (external label "Phase 8") merged onto the consolidated trunk
 
 - **Context:** Like the Risk Engine branch (ADR-030), the AI Advisory / LLM Market Intelligence Engine (external task label "Phase 8"; this repo's `ROADMAP.md` Phase 9) had been built on its own branch, forked from the post-ADR-020 trunk right after Phase 6 (Strategy Engine) landed on `main` — before Phases 1/4/5/7's own consolidation onto the richer trunk. It never saw that later infrastructure. Its own DECISIONS.md carried a duplicate, stale `ADR-009` ("Strategy & Signal Intelligence Engine built standalone") and `ADR-010` ("AI Advisory Engine built standalone") that collided by number with this trunk's own ADR-009/ADR-010 — both dropped/renumbered here rather than kept as duplicates.
@@ -239,6 +253,7 @@ Format per entry: **Context → Decision → Consequences → Status**.
 |---|---|---|
 | Background job framework: Celery vs Arq | Phase 1 | Arq is lighter-weight and asyncio-native (fits FastAPI's async style); Celery has a larger ecosystem and more mature scheduling/monitoring tooling. Leaning Arq pending a spike. |
 | Model registry approach for Forecasting | Phase 8 | MLflow vs. a simpler home-grown versioned-artifact-in-object-storage approach. Leaning toward starting simple (versioned S3/MinIO paths + metadata table) and introducing MLflow only if model iteration velocity demands it. |
-| Exact signal-aggregation weighting formula | Phase 10 | Needs a dedicated design spike with worked examples before implementation; must be config-driven, not hardcoded. |
 | Frontend state-management library | Phase 14 | Candidates: React Query (server state) + Zustand (client state) vs. Redux Toolkit. Leaning React Query + Zustand for simplicity given mostly server-driven state. |
 | Production container orchestration target | Phase 18 | Kubernetes vs. a managed container platform (e.g., ECS/Fargate, Cloud Run). Depends on team ops expertise and budget at that time; deferred deliberately. |
+
+*(The "exact signal-aggregation weighting formula" question previously listed here was resolved this session — see ADR-032: the Decision Pipeline reuses `DefaultDecisionPolicy`'s agreement-based combination rather than a new numeric-weight formula.)*
