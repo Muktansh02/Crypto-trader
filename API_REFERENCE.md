@@ -90,25 +90,26 @@ Note: forecasting cannot originate a trade by itself. Its only path to influenci
 
 ## 6. Risk Configuration (Partially Implemented — see note)
 
-**Status note:** the rows below marked **Implemented** exist today in `backend/app/api/v1/risk_router.py`, but **unauthenticated and without persistence** — a single process-lifetime `RiskEngine` instance backs every call, and `Min Role` is aspirational (not enforced) until Phase 1 auth exists. Per-strategy risk-profile rows (`{id}/risk-profile`) remain Planned since there is no `strategies` DB table yet to key them on (Phase 1). See `docs/risk-engine.md` §11 for exact request/response shapes.
+**Status note:** the rows below marked **Implemented** exist today in `backend/app/api/v1/risk_router.py`, without persistence — a single process-lifetime `RiskEngine` instance backs every call. **As of external task label "Phase 12" (DECISIONS.md ADR-032), the six mutating endpoints marked "auth required" below now require a valid bearer token** (`emergency-stop`/`kill-switch` specifically via a DB-independent signature-only check so they stay reachable during a database outage — see `app/api/deps.py::require_authenticated_token`); read-only endpoints remain open. `Min Role` (viewer/trader/admin) is still aspirational — there is no RBAC, only "authenticated or not" (Phase 1 gap, `DECISIONS.md` ADR-023). Per-strategy risk-profile rows (`{id}/risk-profile`) remain Planned since there is no `strategies` DB table yet to key them on (Phase 1). See `docs/risk-engine.md` §11 for exact request/response shapes.
 
 | Method | Path | Description | Min Role | Status |
 |---|---|---|---|---|
 | GET | `/api/v1/strategies/{id}/risk-profile` | Get risk profile per mode | viewer | Planned |
 | PUT | `/api/v1/strategies/{id}/risk-profile` | Update risk profile (audit-logged) | admin | Planned |
 | GET | `/api/v1/risk/config` | Current global risk configuration | viewer | **Implemented** (in-memory, no auth) |
-| POST | `/api/v1/risk/config/profile` | Switch profile (CONSERVATIVE/BALANCED/AGGRESSIVE), versioned + audit-logged | admin | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/config/profile` | Switch profile (CONSERVATIVE/BALANCED/AGGRESSIVE), versioned + audit-logged | admin | **Implemented** (in-memory, **auth required**) |
 | POST | `/api/v1/risk/evaluate` | Run the Risk Engine gate over a proposed signal → `RiskDecision` | trader | **Implemented** (in-memory, no auth) |
 | GET | `/api/v1/risk/exposure` | Current capital/exposure/drawdown snapshot | viewer | **Implemented** (in-memory, no auth) |
 | GET | `/api/v1/risk/circuit-breakers` | List all circuit breaker states | viewer | **Implemented** (in-memory, no auth) |
-| POST | `/api/v1/risk/circuit-breakers/{type}/reset` | Manually reset a tripped breaker | admin | **Implemented** (in-memory, no auth) |
-| GET / POST | `/api/v1/risk/emergency-stop` | Get/toggle the global emergency stop | admin | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/circuit-breakers/{type}/reset` | Manually reset a tripped breaker | admin | **Implemented** (in-memory, **auth required**) |
+| GET / POST | `/api/v1/risk/emergency-stop` | Get/toggle the global emergency stop | admin | **Implemented** (in-memory; POST **auth required**, DB-independent check) |
 | GET | `/api/v1/risk/kill-switch` | Current kill-switch state | viewer | **Implemented** (in-memory, no auth) |
-| POST | `/api/v1/risk/kill-switch` | Trip/reset the manual kill switch | admin | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/kill-switch` | Trip/reset the manual kill switch | admin | **Implemented** (in-memory, **auth required**, DB-independent check) |
 | GET | `/api/v1/risk/events/decisions` \| `/rejected` \| `/reduced` | Risk decision audit log (Rejected Trade Explorer) | viewer | **Implemented** (in-memory, no auth) |
 | GET | `/api/v1/risk/events/circuit-breakers` \| `/emergency-stop` \| `/config-changes` | Risk event audit trail | viewer | **Implemented** (in-memory, no auth) |
 | POST | `/api/v1/risk/equity` | Mark-to-market equity update (drives drawdown breaker) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
 | POST | `/api/v1/risk/exits` | Record a closed position (releases capital/exposure, updates loss trackers) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
+| POST | `/api/v1/risk/drawdown/reset` | Manually clear a drawdown-triggered halt | admin | **Implemented** (in-memory, **auth required**) |
 
 ## 6a. AI Advisory / LLM Market Intelligence (Partially Implemented — see note)
 
@@ -213,7 +214,10 @@ Replays stored historical candles (`GET /market/candles`'s underlying table) thr
 | Method | Path | Description | Status |
 |---|---|---|---|
 | GET | `/api/v1/health` | Liveness probe — `{"status": "ok"}` | Implemented |
-| GET | `/api/v1/health/ready` | Readiness probe — checks DB connectivity and CoinDCX REST connection state, returns `{"status": "ok"\|"degraded", "checks": {...}}` | Implemented |
+| GET | `/api/v1/health/live` | Alias of `/health` under the orchestrator-conventional name | Implemented |
+| GET | `/api/v1/health/ready` | Readiness probe — DB, CoinDCX REST, risk engine, demo execution, operational state; returns `{"status", "ready_for_trading", "checks": {...}}` | Implemented |
+| GET | `/api/v1/health/detailed` | Component breakdown for the dashboard: operational-state history, latest heartbeat, watchdog restart count/escalation, market-data stream health, recent alerts | Implemented (external "Phase 12", DECISIONS.md ADR-032) |
+| GET | `/api/v1/health/version` | App version, git commit, release id, environment, schema migration head, risk-configuration version, safety flags | Implemented (external "Phase 12") |
 | GET | `/metrics` | Prometheus metrics (internal network only) | Planned — Phase 16 |
 
 ---

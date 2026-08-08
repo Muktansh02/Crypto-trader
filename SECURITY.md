@@ -37,26 +37,29 @@ Primary threat actors: external attackers (credential theft, API abuse), malicio
 - Production: a managed secrets manager (e.g., AWS Secrets Manager, HashiCorp Vault, or equivalent chosen in `DEPLOYMENT.md`) — not plain environment variables baked into images.
 - Exchange API credentials are stored **encrypted at rest** using envelope encryption (a per-record data key encrypted by a master key held in the secrets manager/KMS, never in the application database). See `DATABASE.md` §3 `exchange_credentials`.
 - Secrets are never logged, never returned in API responses (even to their owner, beyond a masked identifier), and excluded from error messages/stack traces.
+- **Startup validation (Implemented, external task label "Phase 12" — see `DECISIONS.md` ADR-032):** `app/core/config.py::Settings.validate_startup_or_raise()`, called first thing in `app/main.py`'s lifespan, refuses to start the process — before it serves any traffic — if, outside `ENVIRONMENT=development`/`test`: `JWT_SECRET_KEY`/`CREDENTIAL_VAULT_MASTER_KEY` is a known placeholder value, `CORS_ALLOWED_ORIGINS` contains `*`, or `DATABASE_URL` is sqlite. This closed a real gap found this session: `docker-compose.yml`'s own dev placeholder vault key was not even a syntactically valid Fernet key and would have crashed the API container on boot.
 
 ## 3. Authentication & Authorization
 
-- Passwords hashed with Argon2 (preferred) or bcrypt, never reversible encryption.
-- JWT access tokens are short-lived; refresh tokens are longer-lived, rotated on use, and revocable (server-side session/refresh-token table, not purely stateless).
-- MFA (TOTP) is mandatory before an account can enable Live trading (`RISK_ENGINE.md` §12, `ROADMAP.md` Phase 12); optional but encouraged otherwise.
-- RBAC (`admin`/`trader`/`viewer`) enforced at the API layer on every endpoint — see `API_REFERENCE.md` for per-endpoint minimum roles. Authorization checks live in `services/`, not scattered across route handlers, so they are consistently applied and testable.
+- Passwords hashed with Argon2 (preferred) or bcrypt, never reversible encryption. **Implemented**: Argon2id via `app/core/security.py`.
+- JWT access tokens are short-lived; refresh tokens are longer-lived, rotated on use, and revocable (server-side session/refresh-token table, not purely stateless). **Partially implemented**: access/refresh token *issuance* exists; refresh-token *rotation/revocation* does not yet (`DECISIONS.md` ADR-023) — a fuller design exists on the superseded `phase-3-auth-vault` branch, not merged.
+- MFA (TOTP) is mandatory before an account can enable Live trading (`RISK_ENGINE.md` §12, `ROADMAP.md` Phase 12); optional but encouraged otherwise. **Not implemented** — moot today since Live trading is hard-clamped unreachable regardless (see §11c below and `DECISIONS.md` ADR-032).
+- RBAC (`admin`/`trader`/`viewer`) enforced at the API layer on every endpoint — see `API_REFERENCE.md` for per-endpoint minimum roles. **Not implemented** — every authenticated user currently has the same implicit access; there is no role differentiation. What *is* implemented (external task label "Phase 12", `DECISIONS.md` ADR-032): the Risk Engine's mutating endpoints (`/api/v1/risk/{config/profile,emergency-stop,kill-switch,circuit-breakers/*/reset,drawdown/reset}`) now require *any* authenticated user (`app/api/deps.py::get_current_user`, or the DB-independent `require_authenticated_token` for `emergency-stop`/`kill-switch` specifically, chosen so those two stay reachable during a database outage) — previously fully open to anonymous callers. `/api/v1/ai/*` remains fully unauthenticated (documented gap, `CLAUDE.md` §9) — it has no config-mutation endpoint to gate the same way, since its configuration is env-var-only.
 
 ## 4. Input Validation & Injection Prevention
 
 - All request bodies validated via Pydantic schemas at the API boundary — reject, don't sanitize-and-continue, on invalid input.
 - Database access exclusively through SQLAlchemy's parameterized query interface — no raw string-interpolated SQL, ever.
-- Any shell/subprocess invocation (should be rare/none in application code) must avoid string-interpolated commands; use argument lists, never `shell=True` with user-influenced input.
+- Any shell/subprocess invocation (should be rare/none in application code) must avoid string-interpolated commands; use argument lists, never `shell=True` with user-influenced input. `scripts/{backup_db,restore_db}.sh` (external task label "Phase 12") invoke `pg_dump`/`pg_restore`/`psql` with argument lists, not interpolated shell strings.
+- Error responses never leak stack traces, raw database errors, or provider secrets — see `main.py`'s `ExchangeError` handler (returns only a whitelisted public representation) and `SECURITY.md` §7 for structured error codes generally.
 
 ## 5. Network & Transport Security
 
-- All external traffic over TLS (HTTPS/WSS) — no plaintext endpoints, including internal-facing ones once deployed beyond localhost.
+- All external traffic over TLS (HTTPS/WSS) — no plaintext endpoints, including internal-facing ones once deployed beyond localhost. **Not yet deployed anywhere real to enforce this against** — see `docs/production-demo-deployment.md`; whichever hosting provider is chosen terminates TLS at its edge/load balancer.
 - Exchange API calls (CoinDCX) validate TLS certificates; no disabling of certificate verification anywhere in the codebase, including tests (use mocked adapters instead).
-- Rate limiting on public-facing endpoints (especially `/auth/*`) to blunt credential-stuffing and brute-force attempts.
-- `/metrics` (Prometheus) and any internal admin surfaces are network-restricted, not exposed to the public internet.
+- **Rate limiting (Implemented, external task label "Phase 12"):** `app/core/rate_limit.py::RateLimitMiddleware` — per-client-IP, per-path-prefix sliding-window limits (`/api/v1/auth` tightest, then `/api/v1/risk`/`/api/v1/ai`, then a looser default), returns `429` with `Retry-After: 60`. In-memory/per-process — not effective across multiple replicas without a shared backend (documented limitation, `docs/operations-runbook.md`).
+- **Security response headers (Implemented, external task label "Phase 12"):** `app/core/security_headers.py::SecurityHeadersMiddleware` — `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy: default-src 'none'` (this is a JSON API, not a page renderer), `Permissions-Policy`, and `Strict-Transport-Security` outside `development`/`test`.
+- `/metrics` (Prometheus) and any internal admin surfaces are network-restricted, not exposed to the public internet. (`/metrics` itself is still Planned — Phase 16.)
 
 ## 6. Least Privilege
 
@@ -142,6 +145,15 @@ The Risk, Position Sizing & Capital Management Engine (`backend/app/risk/`, `bac
 
 Unlike when this section was first written, the Execution Engine and exchange credential storage now exist on this trunk (`app/execution/`, `app/services/credential_vault.py`) — but this `RiskEngine` is **not yet wired in front of them**; `DemoExecutionEngine`'s order path still runs only `BasicDemoRiskGate` (§11a's simpler ARCHITECTURE.md §7 gate). Wiring this `RiskEngine` in as the actual mandatory gate is Decision Pipeline (repo Phase 10) scope — until then, treat this section as describing a verified-in-isolation component, not yet a verified end-to-end safety property of the running demo-order path.
 
+## 11d. Production Infrastructure / Fail-Closed Boundary (Implemented — external task label "Phase 12", DEMO ONLY; see `DECISIONS.md` ADR-032)
+
+`app/ops/` adds a *third*, independent layer that can block a demo order, on top of §11a (`BasicDemoRiskGate`) and the separate, not-yet-wired-in `RiskEngine` (§11c): `DemoAccountService._raise_if_new_orders_blocked` refuses new orders (HTTP 503, `TradingHaltedError`) when either is true —
+
+- `SystemStateService.state` is not `NORMAL` (i.e. `DEGRADED`/`HALTED`/`MAINTENANCE` — set by an operator, a watchdog escalation, or `MAINTENANCE_MODE=true` at startup).
+- `MarketHealthTracker` reports the traded symbol's market data `STALE`/`INVALID`.
+
+This check runs *before* any engine/ledger state is touched — a rejected order never partially executes. `SystemStateService`/`MarketHealthTracker` are in-memory, single-process, and never increase risk or approve anything themselves (they can only block, matching the "veto/shrink, never expand" principle §11c enforces for the Risk Engine proper) — see `docs/disaster-recovery.md` and `docs/operations-runbook.md` for the full failure-mode reasoning. `app/ops/watchdog.py` additionally proves a generic, tested supervised-restart mechanism (escalates to `HALTED` + a `CRITICAL` alert after exhausting its restart budget, rather than either crash-looping forever or silently going quiet) — verified this session with real crash/restart/escalation unit tests (`tests/unit/test_ops_watchdog.py`), not just described.
+
 ## 12. Compliance Note
 
-This platform executes financial trades. Depending on jurisdiction and deployment scale, regulatory obligations (KYC/AML, financial services licensing, tax reporting) may apply. This is a technical security document, not legal advice — a compliance review is recommended before enabling Live trading for any user beyond the platform operator, and should be tracked as an explicit task before Phase 12 exits "pending."
+This platform executes financial trades. Depending on jurisdiction and deployment scale, regulatory obligations (KYC/AML, financial services licensing, tax reporting) may apply. This is a technical security document, not legal advice — a compliance review is recommended before enabling Live trading for any user beyond the platform operator, and should be tracked as an explicit task before `ROADMAP.md`'s own Phase 12 (Live Trading Enablement — not the external task label "Phase 12" documented throughout this file, which is production infrastructure for DEMO-only operation and does not touch Live trading at all; see `DECISIONS.md` ADR-032) exits "pending."

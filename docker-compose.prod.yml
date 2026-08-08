@@ -1,12 +1,15 @@
 name: crypto-trader
 
-# Production-mode overlay. Usage:
+# Production-demo-mode overlay. Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
 # No source bind-mounts, no hot-reload, images run their `production` build
 # target. All secrets must be supplied via env_file/secrets manager — see
-# SECURITY.md. This targets a single-host deployment; DEPLOYMENT.md Phase 18
-# covers the Kubernetes/managed-platform target for real production traffic.
+# SECURITY.md. This targets a single-host deployment; docs/production-demo-deployment.md
+# covers the free-tier managed-platform target this phase actually verified
+# config for. ENVIRONMENT=production-demo, not "production" — there is
+# deliberately no real-money environment (DECISIONS.md ADR-032); Settings
+# rejects any other value (app/core/config.py::VALID_ENVIRONMENTS).
 
 services:
   postgres:
@@ -22,11 +25,19 @@ services:
       target: production
     restart: always
     environment:
-      ENVIRONMENT: production
+      ENVIRONMENT: production-demo
+      DEMO_ONLY: "true"
+      LIVE_TRADING_ENABLED: "false"
     env_file:
       - path: backend/.env
         required: false
     volumes: !reset []
+    # Read-only root filesystem (task spec "DOCKER SECURITY") — the app
+    # writes only to ./logs, mounted as a small writable tmpfs.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/logs
     ports:
       - "8000:8000"
 
@@ -35,10 +46,13 @@ services:
       target: production
     restart: always
     environment:
-      NEXT_PUBLIC_APP_ENV: production
+      NEXT_PUBLIC_APP_ENV: production-demo
     env_file:
       - path: frontend/.env.local
         required: false
     volumes: !reset []
+    read_only: true
+    tmpfs:
+      - /tmp
     ports:
       - "3000:3000"

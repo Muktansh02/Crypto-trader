@@ -3,13 +3,98 @@
 This file is a living status snapshot. Update it at the end of every work session so the next session (Claude or human) can resume without re-deriving context. For narrative history of decisions, see `DECISIONS.md`; for the phase plan, see `ROADMAP.md`; for granular tasks, see `TASKS.md`.
 
 **Last updated:** 2026-08-08
-**Updated by:** Branch-consolidation session (Claude) — merged the two remaining independently-built branches, `phase-9-risk-engine` (external label "Phase 9", repo `ROADMAP.md` Phase 5) and `phase-8-llm-market-intelligence` (external label "Phase 8", repo `ROADMAP.md` Phase 9), onto the consolidated trunk (see `DECISIONS.md` ADR-030/ADR-031)
+**Updated by:** Production-infrastructure session (Claude, external task label "Phase 12" — DEMO ONLY) — added `backend/app/ops/` (operational-state gate, DB-backed heartbeat, supervised-restart watchdog, alerting), fail-fast startup config validation, admin auth on the Risk Engine's mutating endpoints, rate limiting/security headers, DB connection pooling/retry, backup/restore scripts, expanded health endpoints, and Docker/CI hardening. Does **not** correspond to `ROADMAP.md`'s own Phase 12 (Live Trading) or imply Phases 10/11 are done — see `DECISIONS.md` ADR-032. Superseded the previous update, which was the branch-consolidation session that merged `phase-9-risk-engine` and `phase-8-llm-market-intelligence` onto the trunk (`DECISIONS.md` ADR-030/ADR-031) — that narrative is preserved below.
 
 ---
 
 ## Current Architecture
 
 Full detail in `ARCHITECTURE.md`. Summary: Python/FastAPI backend, React/Next.js/TypeScript frontend, PostgreSQL + TimescaleDB, Redis. Exchange-agnostic core via `ExchangeProvider`/`ExchangeReadOnlyClient` (read-only, no order-placement capability anywhere), CoinDCX as the first implementation, `MockExchangeProvider` for tests.
+
+## This Session's Own Contribution (Production Infrastructure, external "Phase 12")
+
+Before writing code, this session discovered the incoming task spec assumed
+things that don't exist in this repo: an autonomous 24/7 demo trading bot,
+and "Phases 0–11" complete. Neither is true — `ROADMAP.md` Phase 10
+(Decision Pipeline) and Phase 11 (Forward Testing) are unstarted, and there
+is no unattended trade-origination loop anywhere in the codebase. Rather
+than fabricate a bot to supervise, this session built the production
+infrastructure and reliability layer for the system that *actually exists*
+today (the FastAPI app, Demo Trading, Risk Engine, AI Advisory,
+Forecasting), with the watchdog/heartbeat mechanism generic and proven
+against a real long-running task (the heartbeat loop itself) so it's ready
+to supervise a future Decision Pipeline bot loop. Full reasoning:
+`DECISIONS.md` ADR-032.
+
+Added, all under `backend/app/`:
+- **Config** (`core/config.py`): `ENVIRONMENT` restricted to
+  `development`/`test`/`demo`/`production-demo` (no real-money value
+  exists); `DEMO_ONLY`/`MAINTENANCE_MODE`/`BOT_AUTOSTART` flags
+  (`BOT_AUTOSTART` is wired but inert — no bot loop reads it yet);
+  `validate_startup_or_raise()` fails the process fast outside dev/test if
+  secrets are placeholders, CORS is wildcard, or the DB is sqlite.
+- **`app/ops/`** (new package): `state.py` (`SystemStateService` —
+  NORMAL/DEGRADED/HALTED/MAINTENANCE, the fail-closed gate demo order
+  placement now consults), `heartbeat.py` (DB-persisted heartbeat with
+  retention pruning), `watchdog.py` (generic supervised-restart-with-
+  backoff, escalates to HALTED + alert after exhausting its restart
+  budget), `alerts.py` (dashboard-logged + DB-persisted alerts, optional
+  Telegram/Discord webhook, off by default).
+- **Fail-closed gates**: `DemoAccountService.place_order` now refuses new
+  orders (503) when the operational state isn't NORMAL, or when
+  `MarketHealthTracker` reports the traded symbol's data STALE/INVALID.
+- **Admin auth**: the Risk Engine's mutating endpoints
+  (`/api/v1/risk/{config/profile,emergency-stop,kill-switch,circuit-breakers/*/reset,drawdown/reset}`)
+  now require a valid bearer token — previously anyone could flip the kill
+  switch. `emergency-stop`/`kill-switch` specifically use a DB-independent
+  auth check (`require_authenticated_token`) so they stay reachable during
+  a database outage. `/api/v1/ai/*` remains unauthenticated (documented gap
+  — see `CLAUDE.md` §9).
+- **Rate limiting + security headers** (`core/rate_limit.py`,
+  `core/security_headers.py`): per-IP/per-path-prefix sliding-window
+  limits; CSP/X-Frame-Options/X-Content-Type-Options/HSTS(non-dev).
+- **DB**: `make_engine` now takes pool size/overflow/timeout/recycle from
+  config; `wait_for_db` retries with backoff before startup proceeds.
+- **Health**: `/health` (liveness), `/health/ready` (dependency checks +
+  `ready_for_trading`), `/health/detailed` (heartbeat, watchdog, market
+  streams, recent alerts), `/health/version` (app/git/schema/risk-config
+  versions).
+- **Backups**: `scripts/{backup_db,restore_db}.sh` — portable
+  `pg_dump`/`pg_restore` wrappers, **actually run end-to-end this session
+  against a real local PostgreSQL 16 instance** (backup → simulated data
+  loss → restore → integrity check — see `docs/production-demo-deployment.md`
+  §7). Alembic migrations `0001`–`0004` were also run against that same
+  real Postgres instance (upgrade/downgrade/upgrade), the first time in
+  this repo's history — every prior session's docs said this was blocked
+  by "no Postgres available," which was true of their own sandboxes but
+  not this one.
+- **Docker/CI**: `docker-compose.prod.yml` now sets `read_only: true` +
+  `tmpfs` for both containers; found and fixed a real pre-existing bug
+  (`docker-compose.yml`'s dev `CREDENTIAL_VAULT_MASTER_KEY` placeholder was
+  not a syntactically valid Fernet key — the API container would have
+  crashed on boot); CI gained a `security-scan` job (`pip-audit`, `npm
+  audit`, `gitleaks`).
+- **41 new tests** (898 total, up from 857): `app/ops/` unit tests
+  (state/heartbeat/watchdog/alerts), config-validation tests, and
+  integration tests proving the fail-closed gates, admin-auth enforcement,
+  security headers, and rate limiting actually work end-to-end through the
+  API, not just at the unit level.
+
+New docs: `docs/production-demo-deployment.md` (deployment architecture,
+free-tier hosting analysis — no provider is both genuinely free and
+genuinely 24/7 except a self-hosted Oracle Cloud Always-Free VM),
+`docs/disaster-recovery.md`, `docs/operations-runbook.md`.
+
+**Not done / not verified** (see `docs/production-demo-deployment.md` §9
+for the full list): no actual cloud deployment (no provider credentials in
+this sandbox); no Docker daemon available to `docker build` (CI's own
+`docker-build` job does build for real, on GitHub-hosted runners);
+TimescaleDB extension itself unavailable (plain PostgreSQL 16 was);
+`pip-audit`/`npm audit` both surfaced real outstanding advisories, neither
+mass-upgraded (documented, not fixed — `ROADMAP.md` Phase 17 scope); no
+admin HTTP endpoint to toggle maintenance mode or reset a HALTED state
+without a restart; `app/ops/` state is in-memory/single-process throughout,
+same scope as the existing Risk Engine/AI Advisory engines.
 
 ## What This Session Found and Did
 
@@ -61,42 +146,44 @@ Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecast
 
 ## Next Milestone
 
-All nine originally-fragmented phase branches are now merged onto one trunk. Per `ROADMAP.md`'s dependency ordering, the honest next steps are:
-1. **Phase 10 — Decision Pipeline** — the real integration point: wire the Strategy Engine, Forecasting, Risk Engine, and AI Advisory layer together into one automated flow, and make the Risk Engine (not just `BasicDemoRiskGate`) the mandatory gate in front of `DemoAccountService`'s order-placement path.
+All nine originally-fragmented phase branches are now merged onto one trunk, and a later session added the production-infrastructure layer (external "Phase 12" — see above). Per `ROADMAP.md`'s dependency ordering, the honest next steps are unchanged by that infrastructure work:
+1. **Phase 10 — Decision Pipeline** — the real integration point: wire the Strategy Engine, Forecasting, Risk Engine, and AI Advisory layer together into one automated flow, and make the Risk Engine (not just `BasicDemoRiskGate`) the mandatory gate in front of `DemoAccountService`'s order-placement path. This is also the first real consumer of `app/ops/watchdog.py` for an actual bot loop, and of `BOT_AUTOSTART`.
 2. **Finish Phase 1 — RBAC/MFA/refresh-token rotation** — reference designs exist on `phase-3-auth-vault`; still needs a deliberate merge (see `DECISIONS.md` ADR-023 for why it wasn't force-merged).
 3. **Unify the two backtest runners** (Strategy Engine's `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) before Phase 10 needs to reuse either.
-4. **Unify the two risk gates** (`BasicDemoRiskGate` vs. the fuller `RiskEngine`) — part of Phase 10 scope, called out separately since it's a hard prerequisite before Phase 12 (Live Trading) can even be considered.
+4. **Unify the two risk gates** (`BasicDemoRiskGate` vs. the fuller `RiskEngine`) — part of Phase 10 scope, called out separately since it's a hard prerequisite before `ROADMAP.md` Phase 12 (Live Trading, still not started and still gated behind Phases 10/11) can even be considered.
 
 Confirm with the user before choosing which to start.
 
 ## Database Status
 
-Alembic migrations `0001`/`0002`/`0003` exist and create the schema through Phase 8's scope (`0003` adds `forecasts`/`forecast_evaluations` — see `DATABASE.md` §3.3). All three verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox).
+Alembic migrations `0001`–`0004` exist (`0004` adds `system_heartbeats`/`alert_events` — this session, external "Phase 12"; see `DATABASE.md` §3.4). **All four were run end-to-end (upgrade → downgrade → upgrade) against a real local PostgreSQL 16 instance this session** — the first time in this repo's history migrations have been verified against real Postgres rather than sqlite only; a full `pg_dump`/`pg_restore` backup-and-restore drill was also run against it (`scripts/{backup_db,restore_db}.sh`). The TimescaleDB extension itself was still not available in that instance (plain PostgreSQL 16) — the hypertable-creation code path degraded gracefully to plain tables, which is the designed fallback but had not previously been observed working.
 
 ## API Status
 
-Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above), `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*` (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, audit — merged this session, unauthenticated and in-memory; see `docs/risk-engine.md` §11), and `/api/v1/ai/*` (analyze, decisions, budget — merged this session, unauthenticated and in-memory; see `docs/llm-architecture.md` §14).
+Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*` (expanded this session — `/health`, `/health/live`, `/health/ready`, `/health/detailed`, `/health/version`), `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run` (the Strategy Engine's own stateless, in-memory endpoints — distinct from the persisted `/backtests` above), `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*` (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, audit — mutating endpoints now require auth as of this session, see `docs/risk-engine.md` §11), and `/api/v1/ai/*` (analyze, decisions, budget — still unauthenticated and in-memory; see `docs/llm-architecture.md` §14).
 
 ## Deployment Status
 
-CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.yml`/`docker-compose.prod.yml` now exist (from the consolidated Phase 1 scaffold) but are config-validated, not build-verified — no Docker daemon in this sandbox. Local dev: `backend/requirements-dev.txt` + venv, `npm install` in `frontend/`.
+CI (`.github/workflows/ci.yml`, gained a `security-scan` job this session), Docker (`infra/docker/`, prod compose overlay now `read_only`+`tmpfs`-hardened), and `docker-compose.yml`/`docker-compose.prod.yml` exist. Still config-validated (`docker compose config`) rather than build-verified — no Docker daemon in this sandbox (CI's own `docker-build` job does build for real on GitHub-hosted runners). Local dev: `backend/requirements-dev.txt` + venv, `npm install` in `frontend/`. See `docs/production-demo-deployment.md` for the full deployment architecture and free-tier hosting analysis added this session.
 
 ## Testing Status
 
-Backend: 600 pre-merge trunk tests + 124 Risk Engine tests + 141 AI Advisory tests (see `docs/risk-engine.md`/`docs/llm-architecture.md` — including real-thread concurrency tests proving atomic capital reservation, and adversarial prompt-injection tests) — re-run the full suite after this merge and update this line with the actual combined pass count before trusting it. `ruff check`, `black --check`, and `mypy app` were clean pre-merge; re-verify post-merge. Frontend: 16 tests (`vitest`), `next lint`, `tsc --noEmit`, and `next build` all passed pre-merge (neither merged branch touched frontend code). See `TESTING.md` for exact commands.
+Backend: **898 tests passing, 1 skipped** (up from 857 — 41 new this session: `app/ops/` unit tests, config-validation tests, fail-closed-gate/admin-auth/rate-limit/security-header integration tests). `ruff check`, `black --check`, `isort --check-only` (on touched files), and `mypy app` all clean. Frontend: unchanged this session — 16 tests (`vitest`), `next lint`, `tsc --noEmit`, `next build` (not re-verified this session; no frontend code was touched). See `TESTING.md` for exact commands.
 
 ## Current Blockers
 
-- No Postgres+TimescaleDB instance available in this sandbox to validate migrations against a real hypertable setup.
-- No Docker daemon available in this sandbox to build-verify the Docker images/compose stack.
+- No cloud provider credentials available in this sandbox — `docs/production-demo-deployment.md`'s hosting recommendation is researched, not executed.
+- No Docker daemon available in this sandbox to build-verify the Docker images locally (CI does this for real).
+- TimescaleDB extension itself unavailable even though real PostgreSQL 16 now is — hypertable creation's graceful-degradation path was exercised, not the hypertable path itself.
 - CoinDCX's live documentation and public API remain unreachable in this session's network environment — the fee schedule used (`app/execution/fees.py`) is a documented placeholder, not a verified CoinDCX rate (`DECISIONS.md` ADR-016).
+- `pip-audit`/`npm audit` (added to CI this session) both surfaced real outstanding dependency advisories, intentionally not mass-upgraded — see `CLAUDE.md` §9 and `ROADMAP.md` Phase 17.
 - Open questions carried over: background job framework (Celery vs Arq), exact signal-aggregation weighting formula for the future Decision Pipeline (note the Strategy-Engine-only ensemble in `app/strategies/ensemble.py` and the AI-Advisory-only `DefaultDecisionPolicy` in `app/ai_advisory/policy.py` are narrower, already-decided mechanisms and do not resolve this), frontend state-management library, production container orchestration target — see `DECISIONS.md` "Open Questions".
 
 ## How to Resume
 
-1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md` if touching Strategy, Risk, Forecasting, or AI Advisory.
-2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes post-merge.
+1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md`/`docs/operations-runbook.md` if touching Strategy, Risk, Forecasting, AI Advisory, or ops/deployment.
+2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes (898 tests as of this session).
 3. `cd frontend && npm install && npm run build` to confirm the frontend still builds.
 4. Confirm scope with the user before starting the next phase — see "Next Milestone" above.
-5. Do not assume the Risk Engine (`app/risk/`) is wired as the actual gate in front of demo order placement — `DemoExecutionEngine` still only consults `BasicDemoRiskGate`; see `DECISIONS.md` ADR-030 and `RISK_ENGINE.md`.
+5. Do not assume the Risk Engine (`app/risk/`) is wired as the actual gate in front of demo order placement — `DemoExecutionEngine` still only consults `BasicDemoRiskGate`; see `DECISIONS.md` ADR-030 and `RISK_ENGINE.md`. `app/ops/`'s `SystemStateService`/`MarketHealthTracker` gates (this session) are a separate, additional fail-closed layer in `DemoAccountService.place_order` itself — not a replacement for that unification work.
 6. Do not assume the AI Advisory layer (`app/ai_advisory/`) reflects the trunk's real current market/strategy/risk state — it requires a hand-supplied `DecisionEvidence`; see `DECISIONS.md` ADR-031.

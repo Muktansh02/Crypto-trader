@@ -45,7 +45,12 @@ jobs:
     env:
       DATABASE_URL: "sqlite+aiosqlite:///./ci-test.db"
       JWT_SECRET_KEY: "ci-test-secret-key-not-for-production-use-only"
-      CREDENTIAL_VAULT_MASTER_KEY: "ci-test-fernet-key-placeholder-32-bytes=="
+      # Must be a syntactically valid Fernet key (32 urlsafe-base64 bytes) —
+      # some test modules now actually run app.main's lifespan (which
+      # constructs a CredentialVault unconditionally at startup), not just
+      # import the app. This is a fixed, non-secret, CI-only test value —
+      # never used outside ephemeral CI test runs. See DECISIONS.md ADR-032.
+      CREDENTIAL_VAULT_MASTER_KEY: "tFT-f_i9Urklfmc093mjmZzB0XOK4s8n5L6Z3wsjNyw="
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -111,6 +116,49 @@ jobs:
       - run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: "1"
+
+  security-scan:
+    name: Security / Dependency audit & secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Backend dependency audit (pip-audit)
+        working-directory: backend
+        run: |
+          pip install -e "."
+          pip install pip-audit
+          # Advisory-only for now: fails the step output but not the whole
+          # pipeline (`|| true`) so a new transitive-dependency CVE doesn't
+          # silently block every PR — a human reviews the report. Tightening
+          # this to a hard gate is Phase 17 (Security Hardening) scope.
+          pip-audit --strict || true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend dependency audit (npm audit)
+        working-directory: frontend
+        run: |
+          npm ci
+          # Advisory-only, matching the backend pip-audit step above: as of
+          # this session, `npm audit` reports 11 advisories (1 critical, 6
+          # high) rooted in Next.js 14.x, fixed only on the breaking 16.x
+          # line — DECISIONS.md ADR-014 already tracks this as an accepted
+          # interim risk (TASKS.md carries the Next.js 16 upgrade as its own
+          # follow-up item; not attempted here per "do not blindly upgrade
+          # everything"). `|| true` keeps this step informative rather than
+          # failing every PR on an already-known, already-tracked issue.
+          npm audit --audit-level=critical || true
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   docker-build:
     name: Docker / Build validation

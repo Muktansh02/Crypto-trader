@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
 
 import pytest
@@ -8,9 +9,33 @@ from fastapi.testclient import TestClient
 from app.api.v1.risk_router import reset_engine_for_tests
 from app.main import app
 
-client = TestClient(app)
+# Entered (not `with`-scoped per-test) so the app's lifespan actually runs —
+# needed now that some endpoints below require DB-backed auth
+# (`get_current_user`, DECISIONS.md ADR-032), unlike when this module was
+# first written and no endpoint here touched the database at all.
+_client_stack = contextlib.ExitStack()
+client: TestClient = _client_stack.enter_context(TestClient(app))
 
 EPOCH = datetime(2024, 1, 1, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _authed() -> None:
+    # Mutating risk endpoints (config/profile, circuit-breaker reset,
+    # emergency-stop, kill-switch) require an authenticated caller as of
+    # DECISIONS.md ADR-032 — register once and attach the bearer token to
+    # every request this module's shared `client` makes (harmless for the
+    # read-only endpoints, which stay unauthenticated).
+    client.post(
+        "/api/v1/auth/register",
+        json={"email": "risk-admin@example.com", "password": "correct-horse-battery"},
+    )
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": "risk-admin@example.com", "password": "correct-horse-battery"},
+    )
+    token = resp.json()["access_token"]
+    client.headers.update({"Authorization": f"Bearer {token}"})
 
 
 @pytest.fixture(autouse=True)
@@ -168,3 +193,51 @@ def test_rejected_trade_explorer_endpoint() -> None:
     body = resp.json()
     assert len(body) >= 1
     assert body[-1]["status"] == "REJECTED"
+
+
+# --- admin-auth enforcement (DECISIONS.md ADR-032) --------------------------
+#
+# `_authed` above attaches a bearer token to the shared `client` for every
+# other test in this module; these tests instead use an *unauthenticated*
+# TestClient against the same running `app` to prove the mutating endpoints
+# actually reject anonymous callers rather than merely happening to work
+# when a token is present.
+_anon_client = TestClient(app)
+
+
+def test_set_profile_requires_auth() -> None:
+    resp = _anon_client.post(
+        "/api/v1/risk/config/profile",
+        json={"profile": "AGGRESSIVE", "total_capital": 50_000.0, "actor": "x", "reason": "x"},
+    )
+    assert resp.status_code == 401
+
+
+def test_emergency_stop_requires_auth() -> None:
+    resp = _anon_client.post(
+        "/api/v1/risk/emergency-stop", json={"activate": True, "actor": "x", "reason": "x"}
+    )
+    assert resp.status_code == 401
+
+
+def test_kill_switch_requires_auth() -> None:
+    resp = _anon_client.post("/api/v1/risk/kill-switch", json={"enabled": True})
+    assert resp.status_code == 401
+
+
+def test_circuit_breaker_reset_requires_auth() -> None:
+    resp = _anon_client.post("/api/v1/risk/circuit-breakers/DAILY_LOSS/reset", json={"reason": "x"})
+    assert resp.status_code == 401
+
+
+def test_drawdown_reset_requires_auth() -> None:
+    resp = _anon_client.post("/api/v1/risk/drawdown/reset", params={"actor": "x", "reason": "x"})
+    assert resp.status_code == 401
+
+
+def test_read_only_endpoints_remain_unauthenticated() -> None:
+    # Observability endpoints intentionally stay open — see risk_router.py's
+    # module docstring for the reasoning.
+    assert _anon_client.get("/api/v1/risk/config").status_code == 200
+    assert _anon_client.get("/api/v1/risk/exposure").status_code == 200
+    assert _anon_client.get("/api/v1/risk/circuit-breakers").status_code == 200

@@ -8,19 +8,46 @@ cross-contaminate. See app/api/deps.py::get_db.
 
 from __future__ import annotations
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+import asyncio
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import Settings, get_settings
+from app.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class Base(DeclarativeBase):
     pass
 
 
-def make_engine(settings: Settings | None = None):
+class DatabaseUnavailableError(RuntimeError):
+    """Raised by `wait_for_db` when the database never became reachable
+    within the configured retry budget — task spec "DATABASE CONNECTION":
+    retry logic, health checks, graceful failure."""
+
+
+def make_engine(settings: Settings | None = None) -> AsyncEngine:
     settings = settings or get_settings()
-    return create_async_engine(settings.database_url, pool_pre_ping=True)
+    # sqlite (dev/test convenience only) doesn't support pool_size/max_overflow
+    # the way asyncpg's pool does — only apply the tunables to real backends.
+    pool_kwargs: dict[str, object] = {"pool_pre_ping": True}
+    if not settings.database_url.startswith("sqlite"):
+        pool_kwargs.update(
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            pool_timeout=settings.db_pool_timeout_seconds,
+            pool_recycle=settings.db_pool_recycle_seconds,
+        )
+    return create_async_engine(settings.database_url, **pool_kwargs)
 
 
 def make_session_factory(
@@ -28,3 +55,49 @@ def make_session_factory(
 ) -> async_sessionmaker[AsyncSession]:
     engine = engine or make_engine(settings)
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def wait_for_db(
+    engine: AsyncEngine,
+    *,
+    max_retries: int = 5,
+    base_delay_seconds: float = 1.0,
+) -> None:
+    """Block until `SELECT 1` succeeds or the retry budget is exhausted.
+
+    Exponential backoff (base_delay * 2**attempt), called once from
+    `main.py`'s lifespan before migrations run. A database that never
+    becomes reachable must fail application startup loudly, not let the
+    app boot into a state where every request 500s — task spec "STARTUP
+    RECOVERY" step 3 ("Connect database") gates every later step.
+
+    Catches `Exception` broadly rather than `sqlalchemy.exc.SQLAlchemyError`
+    specifically — found this session (DECISIONS.md ADR-032) that asyncpg
+    raises a bare `ConnectionRefusedError`/`OSError` for a low-level TCP
+    connection failure (e.g. Postgres not accepting connections yet during
+    container startup ordering) *before* SQLAlchemy gets a chance to wrap it
+    as `OperationalError`; catching only `SQLAlchemyError` silently skipped
+    the entire retry loop on exactly the failure mode this function exists
+    to retry through, verified with a live connection-refused reproduction.
+    """
+    last_error: Exception | None = None
+    for attempt in range(max_retries):
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            return
+        except Exception as exc:  # noqa: BLE001 - retry loop, not a hot path; see docstring
+            last_error = exc
+            delay = base_delay_seconds * (2**attempt)
+            logger.warning(
+                "db_connect_retry",
+                attempt=attempt + 1,
+                max_retries=max_retries,
+                delay_seconds=delay,
+                error=str(exc),
+            )
+            if attempt < max_retries - 1:
+                await asyncio.sleep(delay)
+    raise DatabaseUnavailableError(
+        f"database unreachable after {max_retries} attempts"
+    ) from last_error

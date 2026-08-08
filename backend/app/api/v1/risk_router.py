@@ -1,10 +1,20 @@
 """Risk Engine API router: config/profile, evaluate, exposure, circuit
 breakers, emergency stop, kill switch, events.
 
-No auth, no persistence -- a single process-lifetime `RiskEngine` instance
-backs every endpoint (mirrors `app/api/v1/router.py`'s in-memory scope for
-the Strategy Engine). See `docs/risk-engine.md` Sec 13 and
-`API_REFERENCE.md` Sec 6 for the documented limitation.
+No persistence -- a single process-lifetime `RiskEngine` instance backs
+every endpoint (mirrors `app/api/v1/router.py`'s in-memory scope for the
+Strategy Engine). See `docs/risk-engine.md` Sec 13 and `API_REFERENCE.md`
+Sec 6 for the documented limitation.
+
+Admin auth (DECISIONS.md ADR-032, task spec "ADMIN OPERATIONS"): every
+endpoint that *changes* risk state (profile/config, circuit-breaker reset,
+emergency stop, kill switch, drawdown reset) now requires an authenticated
+user — these were previously reachable by anyone. Read-only/observability
+endpoints (`GET /config`, `/exposure`, `/circuit-breakers`, `/events/*`) and
+`POST /evaluate`/`/equity`/`/exits` (evaluation/state-recording calls a
+future automated Decision Pipeline will make, not operator config changes)
+remain open, consistent with this router's existing unauthenticated,
+in-process scope — see `docs/risk-engine.md` Sec 13.
 """
 
 from __future__ import annotations
@@ -12,8 +22,10 @@ from __future__ import annotations
 import dataclasses
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.deps import get_current_user, require_authenticated_token
+from app.db.models import User
 from app.domain.position import PendingOrderState, PositionSide, PositionState
 from app.domain.risk import CircuitBreakerType, RiskDecision
 from app.domain.signal import MarketRegime, Signal, SignalAction, SignalStrength
@@ -91,7 +103,9 @@ def get_config() -> dict[str, object]:
 
 
 @router.post("/config/profile")
-def set_profile(request: schemas.ProfileRequest) -> dict[str, object]:
+def set_profile(
+    request: schemas.ProfileRequest, user: User = Depends(get_current_user)
+) -> dict[str, object]:
     factories = {
         "CONSERVATIVE": risk_config.conservative,
         "BALANCED": risk_config.balanced,
@@ -183,7 +197,9 @@ def list_circuit_breakers() -> list[dict[str, object]]:
 
 @router.post("/circuit-breakers/{breaker_type}/reset")
 def reset_circuit_breaker(
-    breaker_type: str, request: schemas.CircuitBreakerResetRequest
+    breaker_type: str,
+    request: schemas.CircuitBreakerResetRequest,
+    user: User = Depends(get_current_user),
 ) -> dict[str, object]:
     engine = get_engine()
     try:
@@ -201,7 +217,10 @@ def get_emergency_stop() -> dict[str, object]:
 
 
 @router.post("/emergency-stop")
-def set_emergency_stop(request: schemas.EmergencyStopRequest) -> dict[str, object]:
+def set_emergency_stop(
+    request: schemas.EmergencyStopRequest,
+    _subject: str = Depends(require_authenticated_token),
+) -> dict[str, object]:
     engine = get_engine()
     now = datetime.now(UTC)
     if request.activate:
@@ -217,7 +236,10 @@ def get_kill_switch() -> dict[str, object]:
 
 
 @router.post("/kill-switch")
-def set_kill_switch(request: schemas.KillSwitchRequest) -> dict[str, object]:
+def set_kill_switch(
+    request: schemas.KillSwitchRequest,
+    _subject: str = Depends(require_authenticated_token),
+) -> dict[str, object]:
     engine = get_engine()
     if request.enabled:
         engine.enable_kill_switch()
@@ -239,7 +261,9 @@ def update_equity(request: schemas.EquityUpdateRequest) -> dict[str, object]:
 
 
 @router.post("/drawdown/reset")
-def reset_drawdown(actor: str, reason: str) -> dict[str, object]:
+def reset_drawdown(
+    actor: str, reason: str, user: User = Depends(get_current_user)
+) -> dict[str, object]:
     engine = get_engine()
     engine.reset_drawdown_halt(actor=actor, reason=reason)
     return {"halted": engine.state.drawdown.halted}
