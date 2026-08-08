@@ -46,6 +46,29 @@ Built under a task-supplied "Phase 6" label that does not match this file's phas
 - [ ] Full (vectorized + event-driven, job-persisted) Backtesting Engine (needs Phase 7 proper)
 - [ ] Market Regime Visualization / Strategy Comparison / Signal Explorer frontend (needs Phase 14)
 
+## AI Advisory / LLM Market Intelligence Engine (standalone module — see `docs/llm-architecture.md`)
+
+Built under a task-supplied "Phase 8" label that does not match this file's phase numbering (see note on Phase 9 below and `DECISIONS.md` ADR-010). Tracked here separately since it doesn't cleanly satisfy any single phase's acceptance criteria as written.
+
+- [x] `DecisionEvidence` standardized evidence packet (reuses real Strategy Engine `Signal`/`MarketRegime`; documented placeholders for forecast/portfolio/risk) + per-item freshness/staleness tracking
+- [x] `LLMProvider` abstraction: `OpenRouterProvider` (isolated, key-safe) + offline `MockLLMProvider` (default when no API key configured) + optional `FallbackProvider`
+- [x] Configurable `FAST_MODEL`/`DEEP_MODEL` routing by `AnalysisMode` — no model name hardcoded outside config (`docs/llm-model-selection.md`)
+- [x] Versioned prompts (`decision-analysis-v1`, `post-trade-analysis-v1`) — system/evidence/task/schema separation, explicit prompt-injection defense, hallucination defense (`UNKNOWN` over invention)
+- [x] Strict JSON Schema + `LLMRawDecision`/`LLMDecisionContext` validation: schema/enum, NaN/Infinity rejection, numeric-sanity zone checks, `extra="forbid"`
+- [x] `DecisionCache` (fingerprint/TTL), `RateLimiterGroup` (per-minute/hour/concurrency), `BudgetGuard` (daily/monthly/per-request), cost/token estimation
+- [x] `TriggerEvaluator` (4 analysis modes, event-driven — no per-tick calls) + `EvidenceAgreementScore`/`DecisionQuality` + `DefaultDecisionPolicy` (Strategy+Forecast+LLM combination, ADR-004-safe)
+- [x] `AuditTrail` (append-only) + `DecisionOutcome` research tracking + post-trade analysis (separate, non-mutating record)
+- [x] Static import-boundary safety guard + credential-shaped-field guard + CRITICAL SECURITY TESTS + adversarial prompt-injection tests
+- [x] Unauthenticated in-process API layer (`/api/v1/ai/analyze`, `/decisions`, `/decisions/{id}`, `/budget`)
+- [x] 141 new tests (unit/security/prompt-injection/integration); `ruff`/`black`/`isort`/`mypy --strict` clean
+- [ ] DB-backed decision/audit persistence (needs Phase 1)
+- [ ] Wiring to real market data / Forecasting Service / Portfolio Service / Risk Engine (needs Phases 3/5/8/13)
+- [ ] Auth on the API layer (needs Phase 1)
+- [ ] Wiring into the real multi-source Signal Aggregator / Decision Pipeline (needs Phase 10)
+- [ ] Historical-simulation/backtest sampling integration (needs Phase 7)
+- [ ] AI Intelligence Dashboard / Decision Inspector frontend (needs Phase 14)
+- [ ] Ablation / cost-vs-value experiment runner (research follow-up, not yet built)
+
 ## Phase 1 — Foundations (not started)
 
 - [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
@@ -148,15 +171,17 @@ Note: the "Strategy & Signal Intelligence Engine" section above already implemen
 - [ ] Latency/perf validation
 - [ ] Update `ARCHITECTURE.md` if implementation deviates, `CHANGELOG.md`
 
-## Phase 9 — AI Advisory Layer (Claude Integration) (not started)
+## Phase 9 — AI Advisory Layer (Claude Integration) (blocked on Phases 1–3/5/8/10; logic largely prototyped standalone)
 
-- [ ] Define `AdvisoryOpinion` schema
-- [ ] Structured prompt design for market-context summarization
-- [ ] Async Claude API client with timeout + caching + rate limiting
-- [ ] Per-strategy `advisory_enabled` / `advisory_weight` config
-- [ ] Prompt/response audit logging (secrets/PII excluded)
-- [ ] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading
-- [ ] Update `ARCHITECTURE.md` §9.4 if implementation deviates, `CHANGELOG.md`
+Note: the "AI Advisory / LLM Market Intelligence Engine" section above already implements the evidence packet, provider abstraction, prompt/schema/validation pipeline, cache/rate-limit/budget guard, trigger system, decision policy, and audit trail as a standalone module with no DB/exchange/auth. This phase is still "not started" in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed persistence and real market/forecast/portfolio/risk wiring — but the core logic does not need to be rewritten, only integrated, when Phases 1–3/5/8/10 land.
+
+- [x] Define `AdvisoryOpinion`-equivalent schema — done standalone as `LLMDecisionContext`/`LLMRawDecision`, see above
+- [x] Structured prompt design for market-context summarization — done standalone (`decision-analysis-v1`, versioned)
+- [x] Async LLM API client with timeout + caching + rate limiting — done standalone (`OpenRouterProvider` + `DecisionCache` + `RateLimiterGroup`)
+- [ ] Per-strategy `advisory_enabled` / `advisory_weight` config — only a platform-wide `LLM_ENABLED` exists today; per-strategy weighting needs the real Signal Aggregator (Phase 10)
+- [x] Prompt/response audit logging (secrets/PII excluded) — done standalone (`AuditTrail`, in-memory; `debug_log_prompts` gates raw prompt logging)
+- [x] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading — done standalone (141 tests, see above)
+- [x] Update `ARCHITECTURE.md` §9.4, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed, pipeline-integrated version
 
 ## Phase 10 — Decision Pipeline (not started)
 

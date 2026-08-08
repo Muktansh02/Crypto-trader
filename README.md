@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: Planning & Architecture (Phase 0) complete. A standalone Strategy & Signal Intelligence Engine exists under `backend/` (see `docs/strategy-engine.md`) — indicators, feature pipeline, regime detection, 5 reference strategies, signal ensemble, and a scope-limited backtester, fully tested.** It has no database, exchange integration, auth, or frontend. `ROADMAP.md` Phases 1–3, 5, 6, 7, and 8 onward are still fully pending. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: Planning & Architecture (Phase 0) complete. Two standalone modules exist under `backend/`: a Strategy & Signal Intelligence Engine (see `docs/strategy-engine.md`) — indicators, feature pipeline, regime detection, 5 reference strategies, signal ensemble, and a scope-limited backtester — and an AI Advisory / LLM Market Intelligence Engine (see `docs/llm-architecture.md`) — structured evidence packets, a provider-agnostic LLM abstraction, versioned/injection-defended prompts, decision validation, cost/budget/rate control, and an audit trail. Both are fully tested (263 backend tests total).** Neither has a database, exchange integration, auth, or frontend. `ROADMAP.md` Phases 1–3, 5, 6, 7, 8, and 10 onward are still fully pending. See `PROJECT_CONTEXT.md` for the live status snapshot.
 
 ---
 
@@ -44,6 +44,8 @@ Core capabilities (planned, see `ROADMAP.md` for delivery order):
 | `CONTRIBUTING.md` | Contribution process and definition of done |
 | `CHANGELOG.md` | Chronological record of changes |
 | `docs/strategy-engine.md` | Strategy & Signal Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/llm-architecture.md` | AI Advisory / LLM Market Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/llm-model-selection.md` | LLM provider/model research and selection rationale |
 
 ## Tech Stack (Planned)
 
@@ -58,7 +60,7 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-There is no running application yet (no API server with auth/DB, no frontend, no `docker-compose up`) — that arrives with Phase 1 (Foundations). What you *can* run today is the standalone Strategy & Signal Intelligence Engine's test suite and its in-process API (see `docs/strategy-engine.md` §13, `TESTING.md` §5):
+There is no running application yet (no API server with auth/DB, no frontend, no `docker-compose up`) — that arrives with Phase 1 (Foundations). What you *can* run today is the standalone Strategy & Signal Intelligence Engine's and AI Advisory / LLM Market Intelligence Engine's test suites and in-process APIs (see `docs/strategy-engine.md` §13, `docs/llm-architecture.md` §14, `TESTING.md` §5):
 
 ```
 cd backend

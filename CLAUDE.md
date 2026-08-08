@@ -25,14 +25,15 @@ Read `ARCHITECTURE.md` in full — it is the authoritative design document. In s
 
 ## 3. Current Progress
 
-**Phase: 0 — Planning & Architecture (complete). Phase 1–3 — not started. A standalone Strategy & Signal Intelligence Engine exists (see below) but does not itself satisfy Phase 4 in `ROADMAP.md`/`TASKS.md` terms.**
+**Phase: 0 — Planning & Architecture (complete). Phase 1–3, 5, 6, 7, 8 — not started. Two standalone modules exist (Strategy & Signal Intelligence Engine, AI Advisory / LLM Market Intelligence Engine — see below) but neither satisfies its nominally-corresponding `ROADMAP.md` phase in full.**
 
 ### Completed Phases
 - [x] Phase 0: Project planning, architecture design, and full documentation suite.
 - [~] Strategy & Signal Intelligence Engine: a self-contained module (`backend/app/{domain,strategies,api}`) implementing indicators, feature pipeline, regime detection, 5 reference strategies, signal ensemble/filters, a scope-limited backtest runner, and an in-process API — no DB, no exchange, no auth. Built under a task label of "Phase 6" that does **not** match this repo's own `ROADMAP.md` numbering; functionally it is closest to `ROADMAP.md` Phase 4 plus narrow slices of Phases 7/10/13. **Read `docs/strategy-engine.md` §0 before assuming this satisfies any specific `ROADMAP.md` phase — it does not, on its own, satisfy Phases 1–3, 5, 7, 10, 12, or 13.** 122 tests passing; `ruff`/`black`/`mypy --strict` clean.
+- [~] AI Advisory / LLM Market Intelligence Engine: a self-contained module (`backend/app/ai_advisory`, `backend/app/api/v1/ai_router.py`) implementing a structured evidence packet, versioned prompts, an OpenRouter provider abstraction with a mock offline default, strict-schema response validation with numeric sanity checks, decision caching/rate-limiting/budget guards, an event-driven trigger system, evidence-agreement/decision-quality scoring, a strategy+forecast+LLM combination policy, an append-only decision audit trail, post-trade analysis, and an in-process API — no DB, no exchange, no auth, no real market-data/forecast/risk/portfolio feed. Built under a task label of "Phase 8" that does **not** match this repo's own `ROADMAP.md` numbering; functionally it is closest to `ROADMAP.md` Phase 9 (AI Advisory Layer), expanded well beyond that phase's original scope. **Read `docs/llm-architecture.md` §0 before assuming this satisfies any specific `ROADMAP.md` phase — it does not, on its own, satisfy Phases 1–3, 5, 6, 7, 8, or 10.** 141 new tests passing (unit/security/prompt-injection/integration); `ruff`/`black`/`mypy --strict` clean.
 
 ### Pending Phases
-`ROADMAP.md` Phases 1–3, 5, 6, 7 (full Backtesting Engine), 8–19 are all still fully pending — none of their acceptance criteria (real exchange integration, persisted DB-backed strategy config, Risk Engine gate, live/forward-test data, frontend) are met by the Strategy Engine module above. See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
+`ROADMAP.md` Phases 1–3, 5, 6, 7 (full Backtesting Engine), 8 (Forecasting Models), 9 (full AI Advisory integration), 10–19 are all still fully pending — none of their acceptance criteria (real exchange integration, persisted DB-backed strategy config, Risk Engine gate, live/forward-test data, frontend) are met by the two standalone modules above. See `ROADMAP.md` for the full phase breakdown with objectives, deliverables, dependencies, acceptance criteria, and effort estimates. At a glance, in order:
 1. Foundations (repo scaffolding, CI/CD skeleton, config/secrets, base DB schema, auth)
 2. Exchange Integration Layer (abstract adapter + CoinDCX)
 3. Market Data & Storage
@@ -160,6 +161,7 @@ Decisions still open (to be resolved before the relevant phase starts): backgrou
 ## 9. Known Issues
 
 - The Strategy & Signal Intelligence Engine has no persistence, no auth, and no live/exchange data feed by design — see `docs/strategy-engine.md` §15 "Known Limitations" for the full list (no Risk Engine, no walk-forward/optimization tooling, non-vectorized indicators, single-timeframe strategies only, no frontend).
+- The AI Advisory / LLM Market Intelligence Engine has no persistence, no auth, no real Forecasting/Risk/Portfolio Service to source evidence from, and no historical-simulation/backtest wiring by design — see `docs/llm-architecture.md` §16 "Known Limitations" for the full list.
 - No other real defects tracked yet since most of the platform still has no code.
 
 ## 10. Current TODO List

@@ -61,6 +61,19 @@ Status: **no endpoints implemented yet.** This document defines the API conventi
 | POST | `/api/v1/regimes/detect` | Detect market regime from supplied candles | viewer | **Implemented** (in-memory, no auth) |
 | POST | `/api/v1/backtests/run?strategy_id=...` | Run the scope-limited backtest runner over supplied candles | trader | **Implemented** (in-memory, no auth; not the full Phase 7 Backtesting Engine) |
 
+## 5a. AI Advisory / LLM Market Intelligence (Partially Implemented — see note)
+
+**Status note:** implemented today in `backend/app/api/v1/ai_router.py`, but **unauthenticated and without persistence** — a fully-formed `DecisionEvidence` packet is supplied in the request body per call (there is no market-data/forecast/portfolio/risk ingestion yet to assemble one automatically), the `AuditTrail`/`DecisionCache`/`BudgetGuard` are in-process/in-memory only, and Min Role below is aspirational (not enforced) until Phase 1 auth exists. Uses `MockLLMProvider` (no network call, no cost) unless `LLM_OPENROUTER_API_KEY` is configured. See `docs/llm-architecture.md` §14 for exact request/response shapes.
+
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| POST | `/api/v1/ai/analyze` | Run one LLM analysis (`REALTIME_LIGHT`/`TRADE_SETUP`/`PERIODIC_DEEP`) over a supplied evidence packet, returning a validated `LLMDecisionContext` | trader | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/decisions` | List recent decisions from the in-process audit trail (filter by `market`, `limit`) | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/decisions/{id}` | Decision-inspector detail for one prior decision | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/budget` | Current daily/monthly LLM spend vs. configured budget, cache hit/miss stats (no secrets) | viewer | **Implemented** (in-memory, no auth) |
+
+Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the (future) Risk Engine before anything could reach execution.
+
 ## 6. Risk Configuration (Planned — Phase 5)
 
 | Method | Path | Description | Min Role |

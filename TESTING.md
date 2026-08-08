@@ -50,19 +50,19 @@ Status: **no test suite exists yet** — there is no application code to test. T
 
 ## 5. Running Tests
 
-**Strategy & Signal Intelligence Engine (implemented today, see `docs/strategy-engine.md`):**
+**Strategy & Signal Intelligence Engine + AI Advisory / LLM Market Intelligence Engine (implemented today, see `docs/strategy-engine.md` and `docs/llm-architecture.md`):**
 ```
 cd backend
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-pytest -q                  # 122 tests: tests/unit, tests/integration, tests/security — no infra required
+pytest -q                  # 263 tests: tests/unit, tests/integration, tests/security — no infra required
 ruff check app tests       # lint
 black --check app tests    # format check
 isort --check-only app tests
 mypy app                   # strict type check (app/ only; tests/ excluded per pyproject.toml)
 ```
-This module has no DB/exchange dependency, so every test above runs with no external services.
+Neither module has a DB/exchange dependency, and the AI Advisory layer's default `MockLLMProvider` (used unless `LLM_OPENROUTER_API_KEY` is set) makes no network call — every test above runs with no external services and no LLM API cost.
 
 **Everything else (Target — Phase 1):** exact commands will be finalized with the Phase 1 tooling setup, expected shape:
 ```
@@ -84,4 +84,8 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials. `ruff`, `black`, and `mypy --strict` are all clean over `app/`. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside this module since no other application code exists yet.
+The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials.
+
+The AI Advisory / LLM Market Intelligence Engine (`backend/app/ai_advisory`, see `docs/llm-architecture.md`) adds 141 further tests (unit/security/prompt-injection/integration): evidence/schema/validator correctness, numeric-sanity rejection (out-of-range zones, wrong-direction stops/targets, NaN/Infinity), cache/rate-limit/budget behavior (including "a rejected pre-check never itself counts as spend"), trigger-system gating (proving no call happens on every tick), decision-policy worked examples, provider failure modes (timeout/unavailable/rate-limited/model-unavailable/empty response, each with retry-then-fallback), CRITICAL SECURITY TESTS (no forbidden imports, no credential-shaped fields, no order-placement-shaped methods, non-`VALID` decisions always resolve to `HOLD`), and adversarial prompt-injection tests (malicious news/fake signals/malformed evidence/injected JSON — all structurally neutralized). An integration test wires a real Strategy Engine `Signal` through evidence-building to a mock LLM decision and back, proving genuine reuse rather than a parallel stand-in.
+
+`ruff`, `black`, and `mypy --strict` are all clean over `app/` for both modules. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside these two modules since no other application code exists yet.

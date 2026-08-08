@@ -6,16 +6,18 @@ requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.6",
     "fastapi>=0.110",
+    "pydantic-settings>=2.2",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "pytest-asyncio>=0.23",
     "mypy>=1.9",
     "ruff>=0.4",
     "black>=24.3",
     "isort>=5.13",
-    "httpx>=0.27",
 ]
 
 [tool.black]
@@ -37,3 +39,4 @@ exclude = ["tests/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"

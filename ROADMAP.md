@@ -142,6 +142,7 @@ Phase 0 is complete. All others are pending and unstarted.
 - **Dependencies:** Phase 3 (market context to summarize), Phase 4 (slot in the pipeline).
 - **Acceptance Criteria:** Disabling the Advisory Layer entirely leaves the pipeline fully functional; a simulated Claude API outage/timeout does not delay or block trade decisions beyond a configured advisory timeout.
 - **Estimated Effort:** 2 weeks.
+- **Implementation note:** the core logic (evidence packet, provider abstraction, versioned/injection-defended prompts, strict-schema decision validation, cache/rate-limit/budget guard, trigger system, decision policy, audit trail, post-trade analysis) was prototyped standalone ahead of this phase's real dependencies — see `docs/llm-architecture.md` and `TASKS.md`. This phase is not complete until it is integrated with real market/forecast/portfolio/risk data (Phases 3/5/8/13) and the real multi-source Signal Aggregator (Phase 10); the acceptance criteria above are unchanged.
 
 ---
 

@@ -67,6 +67,20 @@ Primary threat actors: external attackers (credential theft, API abuse), malicio
 - Advisory responses are treated as untrusted input for control-flow purposes — the Advisory Layer can only contribute a bounded, weighted opinion into the Signal Aggregator; it cannot execute code, alter risk limits, or directly place orders (enforced structurally per `DECISIONS.md` ADR-003/ADR-004).
 - API keys for the Claude API follow the same secrets-management rules as exchange credentials (§2).
 
+## 9a. AI Advisory / LLM Layer Execution Boundary (Implemented)
+
+The AI Advisory / LLM Market Intelligence Engine (`backend/app/ai_advisory/`, `backend/app/api/v1/ai_router.py`; see `docs/llm-architecture.md`) is the second piece of `ARCHITECTURE.md` ADR-004's "no single source can trigger a trade" boundary to actually exist (after the Strategy Engine, §11a), and is enforced structurally, not just by convention:
+
+- A static import scan (`app/ai_advisory/security_guard.py::assert_no_forbidden_imports`, run in `tests/security/test_ai_advisory_boundary.py`) fails the build if `app/ai_advisory/` imports `app.exchanges`, `app.execution`, `app.repositories`, `app.db`, `sqlalchemy`, `asyncpg`, or `psycopg`. (Unlike the Strategy Engine's guard, `httpx` is not forbidden — this layer legitimately calls the configured LLM provider over HTTPS.)
+- Every evidence/decision Pydantic model (`DecisionEvidence`, `PortfolioEvidence`, `RiskContextEvidence`, `LLMRawDecision`, `LLMDecisionContext`, and their sub-models) is checked field-by-field against the same credential-keyword blocklist used for the Strategy Engine (`api_key`, `secret`, `token`, `credential`, `password`, `private_key`, `withdrawal`, ...) — no exchange secret can ever reach a prompt through this package's own types.
+- `LLM_OPENROUTER_API_KEY` is a Pydantic `SecretStr`; `str()`/`repr()`/`model_dump()` on the config never reveal it, verified directly by test.
+- `LLMDecisionContext` is a frozen, data-only Pydantic model whose only "verb" is a safe `.action` accessor that always resolves to `HOLD` for any non-`VALID` status — verified across every failure mode so a rejected/failed LLM analysis can never be misread as an actionable BUY/SELL.
+- `LLMIntelligenceEngine`'s public surface is asserted (by reflection) to contain nothing order/execution-shaped (`place_order`/`submit`/`execute`/`withdraw`/`send_order`/`cancel_order`).
+- The evidence packet the LLM sees is validated to contain no data timestamped after the evidence's own `as_of` (mirrors the Strategy Engine's `MarketDataWindow` look-ahead guard) — the LLM cannot be handed future information even accidentally.
+- Adversarial prompt-injection tests (`tests/security/test_prompt_injection.py`) prove: injected instruction text embedded in evidence (fake news, fake strategy signals, malformed/conflicting/extreme evidence) round-trips as inert, properly-escaped JSON data rather than altering prompt structure; and a hypothetically "hijacked" model response (extra fields, absurd numeric targets) is still rejected by strict schema (`extra="forbid"`) and numeric-sanity validation regardless of what the prompt-level defense achieved — the backend never trusts prompt instructions alone.
+
+Like §11a, this does not yet cover the future Execution Engine, Risk Engine, or exchange credential storage themselves (Phases 2, 5, 6) — only that the AI Advisory layer cannot reach them and carries no mechanism for a model output to smuggle a credential, order, or risk-limit override through. Extend `FORBIDDEN_MODULE_PREFIXES` in `app/ai_advisory/security_guard.py` as those phases are built, and keep this test suite as the standing regression guard for ADR-003/ADR-004.
+
 ## 10. Incident Response (Baseline)
 
 - Any suspected credential compromise: rotate the affected credentials immediately (exchange API keys via CoinDCX account, platform JWT signing keys, DB credentials as needed), trip the manual kill switch if trading integrity is in question, and review the audit log for the affected window.
