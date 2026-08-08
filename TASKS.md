@@ -60,6 +60,31 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md`
 - [x] Update `CHANGELOG.md`
 
+## Risk, Position Sizing & Capital Management Engine (standalone module, merged onto trunk — see `docs/risk-engine.md`)
+
+Built under a task-supplied "Phase 9" label that does not match this file's phase numbering (this repo's Phase 5 is "Risk Engine"; see note on Phase 5 below and `DECISIONS.md` ADR-030). Tracked here separately since it doesn't cleanly satisfy Phase 5's acceptance criteria as written (no DB, no auth, no real Portfolio Service, not yet wired in front of the Execution Engine).
+
+- [x] Versioned, validated `RiskConfiguration` with hard platform ceilings (no profile, including AGGRESSIVE, can exceed them) + `conservative`/`balanced`/`aggressive`/`default_safe` profiles
+- [x] `RiskDecisionContext` built on the *existing* Strategy Engine `Signal`/`PositionState` models (no duplication)
+- [x] Modular position-sizing engine: fixed-capital, fixed-%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted — safest candidate always wins
+- [x] Thread-safe, atomic capital reservation ledger (`CapitalLedger.try_reserve`) — proven race-free with real threads
+- [x] Full ordered risk pipeline (`RiskEngine.evaluate`): data quality gate, spot-only short protection, exposure/single-asset/correlated-group caps, position-count limits, liquidity/spread/slippage/volatility checks, circuit breakers, loss-streak/strategy-health gate, regime- and evidence-based multipliers, stop-loss/take-profit/risk-reward validation, order-frequency/cooldown/duplicate-signal protection, atomic sizing + reservation
+- [x] Daily/weekly loss limits with timezone-aware reset boundary; account-level drawdown circuit breaker with manual-reset recovery policy
+- [x] All nine circuit breaker types (`DAILY_LOSS`, `MAX_DRAWDOWN`, `RAPID_LOSS`, `ABNORMAL_VOLATILITY`, `ABNORMAL_SPREAD`, `MARKET_DATA_FAILURE`, `EXECUTION_FAILURE`, `REPEATED_STRATEGY_LOSS`, `SYSTEM_HEALTH`); emergency stop; server-side kill switch (env-forceable, default off)
+- [x] In-memory, append-only, bounded `RiskEventLog` (decisions, breaker trips, emergency-stop toggles, config version changes) — Rejected Trade Explorer / Risk Rule Inspector data source
+- [x] Static import-boundary safety guard (reuses the Strategy Engine's scanner) + credential-field blocklist + structural "never increases risk" guarantee on `RiskDecision`
+- [x] Unauthenticated in-process API layer (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, equity/exit bookkeeping hooks, audit-log endpoints)
+- [x] Backtest integration: every BUY/SELL signal from the existing Strategy Engine backtest runner can be risk-gated end to end
+- [x] 124 new tests (unit/integration/security), incl. real-thread concurrency tests and the CRITICAL tests named in the task spec (capital safety, drawdown, daily loss, stop-loss-required, live-safety); merged onto the trunk's existing suite — see `TESTING.md` for the combined post-merge count
+- [x] Mounted onto the trunk's running app at `/api/v1/risk` (`app/main.py`, this session's merge — see `DECISIONS.md` ADR-030)
+- [ ] DB-backed `RiskConfiguration`/audit-log persistence (needs DB-backed config work, not just Phase 1 existing — the trunk already has a DB, this engine just isn't using it yet)
+- [ ] Auth on the API layer (the trunk already has JWT auth — `risk_router.py` isn't gated by it yet)
+- [ ] Real Portfolio Service for exposure/PnL instead of the risk-owned `RiskEngineState` bookkeeping stand-in (needs Phase 13)
+- [ ] **Unify with `BasicDemoRiskGate` and wire in front of `DemoExecutionEngine`** so approved decisions actually gate real demo orders (needs Decision Pipeline, Phase 10) — this is the most important open item
+- [ ] Real order-book/liquidity/correlation data feed (the trunk's exchange/market-data layer exists — this engine isn't consuming it yet)
+- [ ] Risk Dashboard / Risk Rule Inspector / Rejected Trade Explorer frontend (needs Phase 14)
+- [ ] Continuously-monitored trailing-stop updater tied to live price ticks (needs Phase 11)
+
 ## Phase 3 — Market Data & Storage ✅ DONE (this session)
 
 - [x] Market Data Service: live ingestion + normalization (`app/services/market_data_service.py`)
@@ -93,20 +118,23 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Tests against known fixture windows — `tests/unit/test_strategies.py`, `tests/unit/test_lookahead.py`, `tests/unit/test_warmup.py`, `tests/unit/test_indicators.py`
 - [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`, `docs/strategy-engine.md`
 
-## Phase 5 — Risk Engine (PARTIAL — integration boundary + account-level-only gate, see DECISIONS.md ADR-019)
+## Phase 5 — Risk Engine (two gates exist, not yet unified — see DECISIONS.md ADR-019/ADR-030)
 
-- [ ] Position sizing: fixed-fractional
-- [ ] Position sizing: volatility-adjusted
-- [x] Exposure caps: per-asset (max position size %, max capital deployed % — account-level only, not portfolio-wide/per-strategy) — `BasicDemoRiskGate` (`app/risk/interface.py`)
-- [ ] Max daily loss / drawdown circuit breaker + auto-flatten
-- [x] Stop-loss / take-profit enforcement (simulation-side: `app/execution/stops.py` — not risk-engine-mandated on every order yet)
-- [x] Trailing-stop management (never moves backward — `app/execution/stops.py::TrailingStopState`/`advance_trailing_stop`)
-- [ ] Manual kill switch
-- [ ] Automatic kill switch triggers
-- [x] Per-mode risk limit configuration — Demo only so far (`DemoAccount.max_position_size_pct`/`max_open_positions`/`max_capital_deployed_pct`); Forward-Test/Live modes don't exist yet
-- [x] Unit tests per risk rule (`tests/unit/test_risk_gate.py` — for `BasicDemoRiskGate`'s rules)
-- [ ] Integration test: kill switch blocks all order placement (no kill switch exists yet)
-- [ ] Update `RISK_ENGINE.md` — done this session (status note added, full engine still spec-only)
+Note: the "Risk, Position Sizing & Capital Management Engine" section above already implements position sizing, exposure caps, circuit breakers, kill switch, and per-decision risk limits as a standalone module (merged onto this trunk this session) with in-memory config. This phase isn't complete in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed config, auth, a real Portfolio Service, and unification with the gate `DemoExecutionEngine` actually consults (`BasicDemoRiskGate`) — but the core logic does not need to be rewritten, only integrated and unified.
+
+- [x] Position sizing: fixed-fractional (fixed-capital/fixed-% methods) — done standalone, see above
+- [x] Position sizing: volatility-adjusted (plus ATR-based, confidence-adjusted, liquidity-adjusted — exceeds the 2 required) — done standalone, see above
+- [x] Exposure caps: per-asset, per-strategy, portfolio-level (plus correlated-group) — done standalone, see above; `BasicDemoRiskGate` separately covers account-level-only caps and is the one actually wired into `DemoExecutionEngine` today
+- [x] Max daily loss / drawdown circuit breaker — done standalone, see above; **auto-flatten not implemented** (needs the standalone engine wired to the real Execution Engine to actually close positions — the breaker halts *new* entries today)
+- [x] Stop-loss / take-profit enforcement (validation at decision time, standalone engine; simulation-side enforcement separately in `app/execution/stops.py`) — done, see above
+- [x] Trailing-stop management (never moves backward — `app/execution/stops.py::TrailingStopState`/`advance_trailing_stop`); continuous monitoring tied to live price ticks via the standalone engine still needs Phase 11
+- [x] Manual kill switch — done standalone, see above
+- [x] Automatic kill switch triggers (drawdown/daily-loss circuit breakers feed into the same reject path) — done standalone; exchange-connectivity-loss/reconciliation-drift triggers need Phase 13
+- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live) — profiles exist (CONSERVATIVE/BALANCED/AGGRESSIVE) but not yet mode-scoped; needs DB-backed config storage
+- [x] Unit tests per risk rule — `tests/unit/test_risk_gate.py` (`BasicDemoRiskGate`) + the standalone engine's own 124 tests
+- [x] Integration test: kill switch blocks all order placement — done standalone against the `RiskEngine` gate (`tests/integration/test_risk_pipeline.py`); needs re-verification against the real Execution Engine once the two gates are unified
+- [ ] **Unify `RiskEngine` and `BasicDemoRiskGate` into one mandatory gate in front of `DemoExecutionEngine`** — the most important remaining item, Decision Pipeline (Phase 10) scope
+- [x] Update `RISK_ENGINE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version + unification above
 
 ## Phase 6 — Execution Engine & Demo Trading ✅ DONE (this session — task-spec "Phase 5")
 

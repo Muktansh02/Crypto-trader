@@ -57,7 +57,7 @@ pip install -e ".[dev]"       # add ".[dev,forecasting]" to also pull chronos-fo
 export DATABASE_URL="sqlite+aiosqlite:///:memory:"
 export JWT_SECRET_KEY="dev-only-do-not-use-in-prod"
 export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-pytest -q                  # 600 tests, all passing
+pytest -q                  # 600 trunk tests + 124 newly-merged Risk Engine tests — verify actual count/pass status after this merge
 mypy app                   # clean
 ruff check app tests       # clean
 black --check app tests    # clean
@@ -70,6 +70,7 @@ npx tsc --noEmit            # clean
 npm run build                # production build — succeeds
 npx vitest run               # 16 tests, all passing
 ```
+Risk Engine tests (`tests/unit/test_risk_capital_concurrency.py` and the rest of `app/risk/`'s 124 tests, merged onto this trunk this session — see `DECISIONS.md` ADR-030) have no DB/exchange dependency either; the concurrency tests use real `threading.Thread`s against a shared `RiskEngine`, still no external infra required.
 
 Tests in `tests/unit/test_forecasting_chronos_model.py` (the real Chronos-Bolt adapter, mocked pipeline) `pytest.importorskip` on `torch`/`chronos` — they're skipped, not failed, when the optional `forecasting` extra isn't installed. Every other forecasting test (baselines, input pipeline, filter, cache, health, registry, evaluation, calibration, market-data adapter, `ForecastAwareStrategy`, storage, service, API) requires no optional dependency and always runs.
 
@@ -102,6 +103,6 @@ This same manual pass caught a real bug no automated test had caught: selecting 
 
 ## 8. Status
 
-600 backend tests + 16 frontend tests exist, all passing (verified across repeated full-suite runs, no known flakiness — see `DECISIONS.md` ADR-025 for a previously-misdiagnosed "flaky" test that turned out to be a deterministic `time.monotonic()` sentinel bug, now fixed). Backend line coverage is not freshly measured this session. No coverage threshold is enforced in CI yet. `decision_pipeline/`/`forward_testing/`/`ai_advisory/`/`analytics/`/`notifications/` don't exist yet, and `risk/` exists only as a thin integration-boundary interface (`app/risk/interface.py`) — the "must cover every rule/branch" bar in §3 applies to `BasicDemoRiskGate`'s account-level checks (covered by `tests/unit/test_risk_gate.py`) but not to the full Risk Engine specified in `RISK_ENGINE.md`, which remains unimplemented.
+600 backend tests (pre-merge trunk) + 16 frontend tests + 124 newly-merged Risk Engine tests (`backend/app/risk/`, see `docs/risk-engine.md` — every `RiskConfiguration` validation branch and hard ceiling, every position-sizing method, every state tracker, every pipeline rule/branch, real-thread concurrency tests proving the capital ledger cannot be double-spent, the API layer, and the CRITICAL tests named explicitly in its task spec: capital safety incl. concurrency, drawdown, daily loss, stop-loss-required, live-safety) — re-run the full suite after this merge and correct this count with the actual combined pass/fail status before trusting it. Backend line coverage is not freshly measured. No coverage threshold is enforced in CI yet. `decision_pipeline/`/`forward_testing/`/`ai_advisory/`/`analytics/`/`notifications/` don't exist yet. `risk/` now has two gates: the thin integration-boundary `BasicDemoRiskGate` (`app/risk/interface.py`, covered by `tests/unit/test_risk_gate.py`, actually wired into `DemoExecutionEngine`) and the fuller standalone `RiskEngine` (just merged, covered by its own 124 tests, not yet wired into the Execution Engine) — the "must cover every rule/branch" bar in §3 is met by each gate's own suite, but the two are not yet unified into one tested end-to-end path.
 
-**Mandatory critical safety tests** (task spec): `tests/security/test_no_live_execution.py` (demo orders), `tests/security/test_strategy_engine_isolation.py` (Strategy Engine), and `tests/security/test_forecasting_isolation.py` (Forecasting layer, this session) each independently prove their respective layer cannot reach a real CoinDCX order endpoint, exchange credentials, or bypass the layer beneath it. All pass.
+**Mandatory critical safety tests** (task spec): `tests/security/test_no_live_execution.py` (demo orders), `tests/security/test_strategy_engine_isolation.py` (Strategy Engine), `tests/security/test_forecasting_isolation.py` (Forecasting layer), and the Risk Engine's own security suite (import-boundary/credential-field/never-increases-risk, `tests/security/test_risk_critical.py` et al., merged this session) each independently prove their respective layer cannot reach a real CoinDCX order endpoint, exchange credentials, or bypass the layer beneath it. All passed pre-merge; re-verify post-merge.

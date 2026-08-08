@@ -88,8 +88,9 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
   - [ ] Manual + automatic kill switch.
   - [~] Per-mode (Demo/Forward-Test/Live) configurable limits — Demo only; Forward-Test/Live modes don't exist yet, so the "Live ≤ Forward-Test-validated" constraint has nothing to enforce against.
 - **Dependencies:** Phase 4 (needs `StrategySignal`/decision shape), Phase 1 (config/DB).
-- **Acceptance Criteria:** Partially met — `tests/unit/test_risk_gate.py` demonstrates every `BasicDemoRiskGate` rule vetoing/reducing a decision in isolation; no kill switch exists to test.
-- **Estimated Effort:** 2–3 weeks (remaining: position sizing formulas, drawdown circuit breaker, kill switch, true portfolio/per-strategy exposure caps).
+- **Acceptance Criteria:** Unit tests demonstrate every risk rule vetoing or downsizing a trade in isolation (both `tests/unit/test_risk_gate.py` for `BasicDemoRiskGate` and the fuller `RiskEngine`'s own suite); an integration test proves the kill switch blocks all new orders platform-wide within one polling cycle (`tests/integration/test_risk_pipeline.py::test_kill_switch_blocks_new_entries_but_not_exits`, against the standalone `RiskEngine`).
+- **Estimated Effort:** 2–3 weeks remaining (unifying the two gates below, DB-backed config, real Portfolio Service wiring).
+- **Implementation note:** two gates exist today, not yet unified. `BasicDemoRiskGate` (`app/risk/interface.py`) is the one actually wired into `DemoExecutionEngine`'s order path (Phase 6) — it only enforces a Demo Account's own configured limits, no position sizing/drawdown breaker/kill switch. A separate, much fuller `RiskEngine` (capital reservation, position sizing — fixed-capital/%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted —, exposure/single-asset/correlated-group caps, daily/weekly loss limits, drawdown circuit breaker, all nine circuit breaker types, emergency stop, kill switch, versioned `RiskConfiguration`, full audit logging) was built standalone and is mounted read/write at `/api/v1/risk`, but is **not** wired in front of the Execution Engine yet — see `docs/risk-engine.md` and `TASKS.md`. This phase is not complete until the two are unified into one mandatory gate, backed by DB-persisted configuration and a real Portfolio Service for exposure/PnL (Phase 13).
 
 ---
 

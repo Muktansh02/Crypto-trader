@@ -88,14 +88,27 @@ Pre-trained time-series forecasting — an information source for the Strategy E
 
 Note: forecasting cannot originate a trade by itself. Its only path to influencing a decision is `app.forecasting.trading_evaluation.ForecastAwareStrategy`, which can downgrade an existing strategy signal to HOLD (or leave it unchanged) — never upgrade HOLD to a trade, never bypass the Strategy Engine. That wrapper is not yet wired to any automated order-placement path (no Decision Pipeline exists — repo Phase 10) — see `PROJECT_CONTEXT.md`.
 
-## 6. Risk Configuration (Planned — Phase 5)
+## 6. Risk Configuration (Partially Implemented — see note)
 
-| Method | Path | Description | Min Role |
-|---|---|---|---|
-| GET | `/api/v1/strategies/{id}/risk-profile` | Get risk profile per mode | viewer |
-| PUT | `/api/v1/strategies/{id}/risk-profile` | Update risk profile (audit-logged) | admin |
-| GET | `/api/v1/risk/kill-switch` | Current kill-switch state | viewer |
-| POST | `/api/v1/risk/kill-switch` | Trip/reset the manual kill switch | admin |
+**Status note:** the rows below marked **Implemented** exist today in `backend/app/api/v1/risk_router.py`, but **unauthenticated and without persistence** — a single process-lifetime `RiskEngine` instance backs every call, and `Min Role` is aspirational (not enforced) until Phase 1 auth exists. Per-strategy risk-profile rows (`{id}/risk-profile`) remain Planned since there is no `strategies` DB table yet to key them on (Phase 1). See `docs/risk-engine.md` §11 for exact request/response shapes.
+
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| GET | `/api/v1/strategies/{id}/risk-profile` | Get risk profile per mode | viewer | Planned |
+| PUT | `/api/v1/strategies/{id}/risk-profile` | Update risk profile (audit-logged) | admin | Planned |
+| GET | `/api/v1/risk/config` | Current global risk configuration | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/config/profile` | Switch profile (CONSERVATIVE/BALANCED/AGGRESSIVE), versioned + audit-logged | admin | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/evaluate` | Run the Risk Engine gate over a proposed signal → `RiskDecision` | trader | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/risk/exposure` | Current capital/exposure/drawdown snapshot | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/risk/circuit-breakers` | List all circuit breaker states | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/circuit-breakers/{type}/reset` | Manually reset a tripped breaker | admin | **Implemented** (in-memory, no auth) |
+| GET / POST | `/api/v1/risk/emergency-stop` | Get/toggle the global emergency stop | admin | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/risk/kill-switch` | Current kill-switch state | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/kill-switch` | Trip/reset the manual kill switch | admin | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/risk/events/decisions` \| `/rejected` \| `/reduced` | Risk decision audit log (Rejected Trade Explorer) | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/risk/events/circuit-breakers` \| `/emergency-stop` \| `/config-changes` | Risk event audit trail | viewer | **Implemented** (in-memory, no auth) |
+| POST | `/api/v1/risk/equity` | Mark-to-market equity update (drives drawdown breaker) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
+| POST | `/api/v1/risk/exits` | Record a closed position (releases capital/exposure, updates loss trackers) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
 
 ## 7. Orders & Execution — generic/Live (Planned — Phase 6, extended Phase 12)
 
