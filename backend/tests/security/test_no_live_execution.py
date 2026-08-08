@@ -1,134 +1,230 @@
-"""CRITICAL SAFETY TESTS (CLAUDE.md task instructions, "Critical Safety Test").
+"""MANDATORY safety test (task spec §"Critical Safety Test"): proves a demo
+order cannot reach any CoinDCX live order endpoint. Must pass before Phase 5
+is considered complete.
 
-Proves:
-  1. A strategy cannot directly call a live exchange order endpoint — there
-     is no exchange/execution/DB/network import anywhere in the Strategy
-     Engine package.
-  2. A signal cannot bypass the execution interface — `Signal` is inert data
-     (a frozen Pydantic model) with no method that performs an action.
-  3. A signal cannot modify the portfolio directly — `PositionState` is
-     frozen; nothing in the strategy engine can construct an order or write
-     to a portfolio/database.
-  4. A strategy cannot access API credentials — `StrategyContext` and
-     `StrategyConfig` carry no credential-shaped field, and the forbidden-
-     import scan (goal 1) also covers any credential-store client.
+Four independent lines of evidence, any one of which failing means the
+safety boundary has been breached:
+
+1. Static import analysis: neither `app/execution/demo_engine.py` nor
+   `app/execution/live_engine.py` imports anything from `app/exchanges/`
+   (the only package with network access to CoinDCX) or any HTTP client.
+2. Structural: `DemoExecutionEngine` holds no reference to an
+   `ExchangeProvider`/`ExchangeReadOnlyClient` instance anywhere in its
+   constructor or instance attributes.
+3. Behavioral (unit): `LiveExecutionEngine` raises unconditionally from
+   construction and from every method, regardless of arguments.
+4. Behavioral (integration): a full demo order flow through the real HTTP
+   API — create account, place market/limit/stop orders, cancel, close a
+   position — never once calls the CoinDCX HTTP client's request method.
+   `app/exchanges/coindcx/client.py`'s low-level request method is
+   monkeypatched to raise AssertionError if invoked at all during the flow.
 """
 
 from __future__ import annotations
 
-import dataclasses
+import ast
 import inspect
-from pathlib import Path
 
-from app.domain.market import MarketDataWindow
-from app.domain.position import PositionState
-from app.domain.signal import Signal
-from app.strategies.base import StrategyContext
-from app.strategies.security_guard import assert_no_forbidden_imports
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
 
-APP_STRATEGIES_DIR = Path(__file__).resolve().parents[2] / "app" / "strategies"
-APP_DOMAIN_DIR = Path(__file__).resolve().parents[2] / "app" / "domain"
+from app.core.config import Settings, get_settings
+from app.exchanges.base import (
+    EXECUTION_ENABLED,
+    ExchangeProvider,
+    ExchangeReadOnlyClient,
+    get_execution_interface,
+)
+from app.execution import demo_engine, live_engine
+from app.execution.live_engine import LiveExecutionEngine, LiveTradingDisabledError
 
-CREDENTIAL_KEYWORDS = ("api_key", "apikey", "secret", "token", "credential", "password")
-
-
-def test_strategy_engine_package_has_no_forbidden_imports():
-    violations = assert_no_forbidden_imports(APP_STRATEGIES_DIR)
-    assert violations == [], "\n".join(str(v) for v in violations)
-
-
-def test_domain_package_has_no_forbidden_imports():
-    violations = assert_no_forbidden_imports(APP_DOMAIN_DIR)
-    assert violations == [], "\n".join(str(v) for v in violations)
+FORBIDDEN_MODULE_PREFIXES = ("app.exchanges", "httpx", "aiohttp", "requests")
 
 
-def test_signal_is_frozen_inert_data_with_no_action_methods():
-    assert Signal.model_config.get("frozen") is True
-    action_like_methods = [
-        name
-        for name, member in inspect.getmembers(Signal)
-        if callable(member)
-        and not name.startswith("_")
-        and name
-        not in {
-            "model_copy",
-            "model_dump",
-            "model_dump_json",
-            "model_validate",
-            "model_validate_json",
-            "model_json_schema",
-            "model_construct",
-            "model_fields_set",
-            "model_post_init",
-            "model_rebuild",
-            "model_parametrized_name",
-            "model_config",
-            "construct",
-            "copy",
-            "dict",
-            "json",
-            "schema",
-            "schema_json",
-            "parse_obj",
-            "parse_raw",
-            "parse_file",
-            "from_orm",
-            "update_forward_refs",
-            "validate",
-            "is_expired",
-            "fingerprint",
-            "model_validate_strings",
-        }
-    ]
-    assert action_like_methods == [], f"Signal exposes unexpected callables: {action_like_methods}"
+def _imported_module_names(module) -> set[str]:
+    source = inspect.getsource(module)
+    tree = ast.parse(source, filename=inspect.getfile(module))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return names
 
 
-def test_position_state_is_frozen_and_has_no_mutator_methods():
-    assert PositionState.model_config.get("frozen") is True
-    mutating_names = {"set", "update", "apply", "save", "commit", "write", "mutate"}
-    members = {name for name, _ in inspect.getmembers(PositionState) if not name.startswith("_")}
-    assert not (members & mutating_names)
+class TestStaticImportBoundary:
+    @pytest.mark.parametrize("module", [demo_engine, live_engine])
+    def test_no_exchange_or_http_imports(self, module):
+        imported = _imported_module_names(module)
+        for name in imported:
+            for forbidden in FORBIDDEN_MODULE_PREFIXES:
+                assert not name.startswith(forbidden), (
+                    f"{module.__name__} imports {name!r}, which starts with forbidden "
+                    f"prefix {forbidden!r} — an execution-simulation module must never "
+                    "be able to reach a real exchange or make HTTP calls"
+                )
+
+    def test_demo_engine_source_never_mentions_place_order_on_a_provider(self):
+        source = inspect.getsource(demo_engine)
+        # The engine's own simulated fill methods are fine (they're private,
+        # e.g. `_fill`) — what must never appear is a call shaped like a
+        # provider/client method invocation for real order placement.
+        assert "coindcx" not in source.lower()
+        assert ".place_order(" not in source
 
 
-def test_strategy_context_carries_no_exchange_adapter_or_db_or_credentials():
-    fields = {f.name: f.type for f in dataclasses.fields(StrategyContext)}
-    assert set(fields) == {"as_of", "primary_market", "windows", "position", "config"}
-    for name in fields:
-        assert not any(k in name.lower() for k in CREDENTIAL_KEYWORDS)
+class TestStructuralIsolation:
+    def test_demo_execution_engine_has_no_exchange_reference(self):
+        engine = demo_engine.DemoExecutionEngine()
+        for name, value in vars(engine).items():
+            assert not isinstance(
+                value, ExchangeProvider | ExchangeReadOnlyClient
+            ), f"DemoExecutionEngine.{name} unexpectedly holds an exchange client reference"
+
+    def test_execution_interface_is_unregistered_and_disabled(self):
+        assert EXECUTION_ENABLED is False
+        with pytest.raises(RuntimeError):
+            get_execution_interface()
+
+    def test_settings_live_trading_enabled_is_hard_clamped(self):
+        settings = Settings(LIVE_TRADING_ENABLED=True)  # even an explicit True in the raw field...
+        assert (
+            settings.live_trading_enabled is False
+        )  # ...never reaches the property callers actually use
 
 
-def test_strategy_config_parameters_are_plain_data_no_credential_fields():
-    from app.strategies.base import StrategyConfig
+class TestLiveExecutionEngineDisabled:
+    def test_construction_always_raises(self):
+        with pytest.raises(LiveTradingDisabledError):
+            LiveExecutionEngine()
 
-    fields = {f.name for f in dataclasses.fields(StrategyConfig)}
-    for name in fields:
-        assert not any(k in name.lower() for k in CREDENTIAL_KEYWORDS)
+    def test_mode_is_live_but_unreachable(self):
+        # `.mode` is a property on the (uninstantiable) class contract only
+        # — asserted here so a future refactor can't quietly make
+        # LiveExecutionEngine instantiable without this test catching it.
+        assert LiveExecutionEngine.mode.fget is not None
+
+    @pytest.mark.asyncio
+    async def test_every_method_raises_regardless_of_args(self):
+        # Bypass __init__ (which itself raises) to independently prove each
+        # method also refuses to do anything, defense in depth.
+        instance = object.__new__(LiveExecutionEngine)
+        with pytest.raises(LiveTradingDisabledError):
+            await instance.cancel_order(order=None, reason="anything")
+        with pytest.raises(LiveTradingDisabledError):
+            await instance.submit_order("anything", quantity=1)
 
 
-def test_market_data_window_has_no_network_or_db_capability():
-    fields = set(MarketDataWindow.model_fields)
-    assert fields == {"market", "timeframe", "as_of", "candles"}
+class TestFullDemoFlowNeverTouchesCoinDCXHttp:
+    def test_full_demo_order_lifecycle_makes_zero_coindcx_http_calls(self, monkeypatch, tmp_path):
+        from app.services.http_client import AsyncHTTPClient
+
+        def _forbidden(self, *_args, **_kwargs):
+            raise AssertionError(
+                "AsyncHTTPClient.request was invoked during a demo-only order flow — "
+                "this is the single shared transport every CoinDCX REST call (public "
+                "and authenticated) goes through (app/exchanges/coindcx/client.py), so "
+                "this must never fire (task spec critical safety test)"
+            )
+
+        # AsyncHTTPClient.request is the one shared transport method every
+        # CoinDCX REST call (public market data AND authenticated/order
+        # endpoints alike) goes through — patching it here, not a guessed
+        # per-endpoint method name, means ANY outbound CoinDCX call at all
+        # during the flow below fails loudly, not just order placement.
+        monkeypatch.setattr(AsyncHTTPClient, "request", _forbidden)
+
+        # The public market_client is swapped for `MockExchangeProvider`
+        # here (as every other integration test does — TESTING.md §4/§5:
+        # no test depends on live network data). That means the real
+        # `CoinDCXProvider`/its REST client is never even instantiated
+        # during this flow — which is exactly the point: this test proves
+        # that, and the monkeypatches above additionally guarantee a loud
+        # failure rather than a silent pass if that ever stops being true
+        # (e.g. a future change accidentally wires a real provider into the
+        # demo path).
+        from tests.integration.conftest import _TestMarketProvider
+
+        monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/safety.db")
+        monkeypatch.setenv("JWT_SECRET_KEY", "test-secret")
+        monkeypatch.setenv("CREDENTIAL_VAULT_MASTER_KEY", Fernet.generate_key().decode())
+        monkeypatch.setattr("app.main.CoinDCXProvider", _TestMarketProvider)
+        get_settings.cache_clear()
+
+        from app.main import create_app
+
+        app = create_app()
+        with TestClient(app) as client:
+            self._run_flow(client)
+        get_settings.cache_clear()
+
+    def _run_flow(self, client):
+        client.post(
+            "/api/v1/auth/register",
+            json={"email": "safety@example.com", "password": "correct-horse-battery"},
+        )
+        token = client.post(
+            "/api/v1/auth/login",
+            json={"email": "safety@example.com", "password": "correct-horse-battery"},
+        ).json()["access_token"]
+        client.headers.update({"Authorization": f"Bearer {token}"})
+
+        account = client.post(
+            "/api/v1/demo/accounts",
+            json={"name": "Safety Test", "base_currency": "USDT", "initial_capital": "1000000"},
+        ).json()
+        account_id = account["id"]
+
+        market_order = client.post(
+            f"/api/v1/demo/accounts/{account_id}/orders",
+            json={"symbol": "BTC-USDT", "side": "buy", "order_type": "market", "quantity": "0.01"},
+        )
+        assert market_order.status_code == 201
+
+        limit_order = client.post(
+            f"/api/v1/demo/accounts/{account_id}/orders",
+            json={
+                "symbol": "BTC-USDT",
+                "side": "buy",
+                "order_type": "limit",
+                "quantity": "0.01",
+                "price": "1000",
+            },
+        ).json()["order"]
+        client.post(f"/api/v1/demo/accounts/{account_id}/orders/{limit_order['order_id']}/cancel")
+
+        client.post(
+            f"/api/v1/demo/accounts/{account_id}/orders",
+            json={
+                "symbol": "BTC-USDT",
+                "side": "sell",
+                "order_type": "stop_loss",
+                "quantity": "0.01",
+                "stop_price": "1",
+            },
+        )
+        client.post(
+            f"/api/v1/demo/accounts/{account_id}/orders/evaluate", params={"symbol": "BTC-USDT"}
+        )
+        client.post(f"/api/v1/demo/accounts/{account_id}/positions/BTC-USDT/close")
+
+        # If we got this far without the monkeypatched `_forbidden` firing,
+        # no CoinDCX HTTP call was ever made during the entire flow.
 
 
-def test_istrategy_public_surface_is_limited_to_the_documented_lifecycle():
-    from app.strategies.base import IStrategy
+class TestNoOrderPlacementSurfaceOnExchangeInterface:
+    def test_exchange_provider_protocol_has_no_order_methods(self):
+        forbidden_substrings = ("place_order", "cancel_order", "submit_order")
+        members = [name for name in dir(ExchangeProvider) if not name.startswith("_")]
+        for member in members:
+            for forbidden in forbidden_substrings:
+                assert forbidden not in member.lower()
 
-    expected = {
-        "strategy_id",
-        "strategy_version",
-        "parameter_specs",
-        "initialize",
-        "calculate_features",
-        "generate_signal",
-        "on_market_data",
-        "on_order_update",
-        "on_position_update",
-        "shutdown",
-        "required_timeframes",
-        "preferred_regimes",
-        "min_history_candles",
-        "config",
-    }
-    public_members = {name for name in dir(IStrategy) if not name.startswith("_")}
-    unexpected = public_members - expected
-    assert unexpected == set(), f"IStrategy exposes unexpected public surface: {unexpected}"
+    def test_exchange_readonly_client_has_no_order_methods(self):
+        forbidden_substrings = ("place_order", "cancel_order", "submit_order")
+        members = [name for name in dir(ExchangeReadOnlyClient) if not name.startswith("_")]
+        for member in members:
+            for forbidden in forbidden_substrings:
+                assert forbidden not in member.lower()

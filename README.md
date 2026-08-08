@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: Planning & Architecture (Phase 0) complete. A standalone Strategy & Signal Intelligence Engine exists under `backend/` (see `docs/strategy-engine.md`) — indicators, feature pipeline, regime detection, 5 reference strategies, signal ensemble, and a scope-limited backtester, fully tested.** It has no database, exchange integration, auth, or frontend. `ROADMAP.md` Phases 1–3, 5, 6, 7, and 8 onward are still fully pending. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: nine previously-fragmented phase branches consolidated onto one trunk (`DECISIONS.md` ADR-020/ADR-030/ADR-031).** Implemented and running as one app: CoinDCX exchange integration (read-only market data + credential vault), JWT auth, Demo Trading Engine + Market Replay + Backtesting, the Strategy & Signal Intelligence Engine, a pre-trained Forecasting layer, a Risk Engine, and an AI Advisory / LLM Market Intelligence Engine. **None of these are wired together into one automated flow yet** — that's the Decision Pipeline (`ROADMAP.md` Phase 10), still pending, along with RBAC/refresh-rotation auth and a real Portfolio Service. `LIVE_TRADING_ENABLED` is hard-clamped off in code at multiple layers. See `PROJECT_CONTEXT.md` for the live status snapshot.
 
 ---
 
@@ -44,10 +44,14 @@ Core capabilities (planned, see `ROADMAP.md` for delivery order):
 | `CONTRIBUTING.md` | Contribution process and definition of done |
 | `CHANGELOG.md` | Chronological record of changes |
 | `docs/strategy-engine.md` | Strategy & Signal Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/risk-engine.md` | Risk Engine (as-built) — architecture, design rationale, known limitations |
+| `docs/model-selection.md` | Forecasting model research and selection rationale |
+| `docs/llm-architecture.md` | AI Advisory / LLM Market Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/llm-model-selection.md` | LLM provider/model research and selection rationale |
 
 ## Tech Stack (Planned)
 
-- **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic
+- **Backend:** Python 3.11+ (3.12+ target, see `CLAUDE.md` §4), FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic
 - **Frontend:** React, Next.js, TypeScript, TailwindCSS
 - **Data:** PostgreSQL 16 + TimescaleDB, Redis 7
 - **ML:** PyTorch / scikit-learn for forecasting models
@@ -58,16 +62,25 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-There is no running application yet (no API server with auth/DB, no frontend, no `docker-compose up`) — that arrives with Phase 1 (Foundations). What you *can* run today is the standalone Strategy & Signal Intelligence Engine's test suite and its in-process API (see `docs/strategy-engine.md` §13, `TESTING.md` §5):
+`docker-compose.yml`/`docker-compose.prod.yml` exist (config-validated, not build-verified — no Docker daemon in this sandbox); the fastest way to run it locally today is directly:
 
-```
+```bash
+# Backend
 cd backend
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest -q
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+export DATABASE_URL="sqlite+aiosqlite:///./dev.db"
+export JWT_SECRET_KEY="<generate a real secret>"
+export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (separate terminal)
+cd frontend
+npm install
+npm run dev
 ```
 
-Start by reading `CLAUDE.md`.
+See `DEPLOYMENT.md` §2 for the full verified command set, and `TESTING.md` §5 to run the test suites. Start by reading `CLAUDE.md`.
 
 ## Project Governance
 

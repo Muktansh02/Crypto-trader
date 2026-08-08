@@ -10,7 +10,7 @@ from __future__ import annotations
 import random
 from datetime import UTC, datetime, timedelta
 
-from app.domain.market import Candle, MarketDataWindow, Timeframe
+from app.strategies.market_types import Candle, MarketDataWindow, Timeframe
 
 EPOCH = datetime(2024, 1, 1, tzinfo=UTC)
 
@@ -21,7 +21,7 @@ def _candle(
     open_time: datetime,
     o: float,
     h: float,
-    l: float,
+    lo: float,
     c: float,
     v: float,
 ) -> Candle:
@@ -32,7 +32,7 @@ def _candle(
         close_time=open_time + timedelta(seconds=tf.seconds),
         open=o,
         high=h,
-        low=l,
+        low=lo,
         close=c,
         volume=v,
     )

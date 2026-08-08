@@ -5,7 +5,6 @@ the full Phase 6 pipeline diagram from CLAUDE.md's task instructions.
 
 from __future__ import annotations
 
-from app.domain.market import Timeframe
 from app.domain.position import flat_position
 from app.domain.signal import SignalAction
 from app.strategies.base import StrategyContext, build_config
@@ -13,6 +12,7 @@ from app.strategies.breakout import BreakoutStrategy
 from app.strategies.ensemble import AggregationMethod, EnsembleConfig, aggregate
 from app.strategies.features.pipeline import compute_features, validate_market_data
 from app.strategies.filters import FilterConfig, SignalFilterChain
+from app.strategies.market_types import Timeframe
 from app.strategies.mean_reversion import MeanReversionStrategy
 from app.strategies.momentum import MomentumStrategy
 from app.strategies.regime import detect_regime

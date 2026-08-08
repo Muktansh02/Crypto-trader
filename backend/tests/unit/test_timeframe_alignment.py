@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from pydantic import ValidationError
 
-from app.domain.market import Candle, MarketDataWindow, Timeframe
+from app.strategies.market_types import Candle, MarketDataWindow, Timeframe
 from tests.fixtures.sample_candles import trending_candles
 
 

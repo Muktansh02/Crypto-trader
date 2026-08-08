@@ -80,5 +80,5 @@ def test_backtest_never_evaluates_a_signal_using_data_beyond_its_bar():
     for that same step."""
     candles = trending_candles(150, drift_pct=1.0, volume=60, seed=9)
     result = _run(TrendFollowingStrategy, candles)
-    for signal, ts in zip(result.signals, result.equity_timestamps):
+    for signal, ts in zip(result.signals, result.equity_timestamps, strict=False):
         assert signal.data_timestamp <= ts

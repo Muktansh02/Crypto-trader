@@ -23,11 +23,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.domain.market import Candle, MarketDataWindow, Timeframe
 from app.domain.position import PositionSide, PositionState
 from app.domain.signal import MarketRegime, Signal, SignalAction
 from app.strategies.base import IStrategy, StrategyContext
 from app.strategies.filters import FilterConfig, SignalFilterChain
+from app.strategies.market_types import Candle, MarketDataWindow, Timeframe
 from app.strategies.metrics import ClosedTrade, StrategyMetrics, compute_metrics
 from app.strategies.regime import detect_regime
 

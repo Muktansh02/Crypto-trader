@@ -20,10 +20,10 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, ClassVar
 
-from app.domain.market import MarketDataWindow, Timeframe
 from app.domain.position import PositionState
 from app.domain.signal import MarketRegime, Signal
 from app.strategies.features.pipeline import FeatureSet
+from app.strategies.market_types import MarketDataWindow, Timeframe
 
 
 class ParameterType(str, Enum):
@@ -52,15 +52,15 @@ class ParameterSpec:
     def validate(self, value: Any) -> None:
         if self.type is ParameterType.INT and not isinstance(value, int):
             raise ValueError(f"{self.name}: expected int, got {type(value).__name__}")
-        if self.type is ParameterType.FLOAT and not isinstance(value, (int, float)):
+        if self.type is ParameterType.FLOAT and not isinstance(value, int | float):
             raise ValueError(f"{self.name}: expected float, got {type(value).__name__}")
         if self.type is ParameterType.BOOL and not isinstance(value, bool):
             raise ValueError(f"{self.name}: expected bool, got {type(value).__name__}")
         if self.type is ParameterType.STRING and not isinstance(value, str):
             raise ValueError(f"{self.name}: expected str, got {type(value).__name__}")
-        if self.minimum is not None and isinstance(value, (int, float)) and value < self.minimum:
+        if self.minimum is not None and isinstance(value, int | float) and value < self.minimum:
             raise ValueError(f"{self.name}: {value} < minimum {self.minimum}")
-        if self.maximum is not None and isinstance(value, (int, float)) and value > self.maximum:
+        if self.maximum is not None and isinstance(value, int | float) and value > self.maximum:
             raise ValueError(f"{self.name}: {value} > maximum {self.maximum}")
 
 
@@ -108,7 +108,7 @@ def build_config(
     Unknown override keys are rejected; every value is validated against its
     spec (type + min/max) before the config is considered constructible.
     """
-    from app.domain.market import utcnow
+    from app.strategies.market_types import utcnow
 
     overrides = overrides or {}
     known = {spec.name for spec in param_specs}

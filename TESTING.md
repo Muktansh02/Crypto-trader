@@ -48,40 +48,64 @@ Status: **no test suite exists yet** — there is no application code to test. T
 - Exchange API responses recorded as fixtures for adapter tests, refreshed deliberately (not silently) when CoinDCX's API changes.
 - No real exchange credentials or real Claude API keys in test configuration — mocked/faked adapters by default; a small, explicitly-marked set of "live sandbox" tests may use real sandbox credentials injected via CI secrets, run separately from the default fast test suite.
 
-## 5. Running Tests
+## 5. Running Tests (Verified — repo Phases 1/4/6/7/8, post branch-consolidation; see `DECISIONS.md` ADR-020)
 
-**Strategy & Signal Intelligence Engine (implemented today, see `docs/strategy-engine.md`):**
 ```
-cd backend
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+# Backend (from backend/)
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"       # add ".[dev,forecasting]" to also pull chronos-forecasting/torch (optional, large)
+export DATABASE_URL="sqlite+aiosqlite:///:memory:"
+export JWT_SECRET_KEY="dev-only-do-not-use-in-prod"
+export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+pytest -q                  # 600 trunk tests + 124 Risk Engine + 141 AI Advisory tests — verify actual count/pass status after this merge
+mypy app                   # clean
+ruff check app tests       # clean
+black --check app tests    # clean
+isort --check-only app tests  # 2 informational disagreements with ruff's own isort rule on multi-line `from X import (...)` blocks — see pyproject.toml [tool.isort] note; `ruff check --fix` is authoritative
 
-pytest -q                  # 122 tests: tests/unit, tests/integration, tests/security — no infra required
-ruff check app tests       # lint
-black --check app tests    # format check
-isort --check-only app tests
-mypy app                   # strict type check (app/ only; tests/ excluded per pyproject.toml)
+# Frontend (from frontend/)
+npm install
+npm run lint                # next lint — clean
+npx tsc --noEmit            # clean
+npm run build                # production build — succeeds
+npx vitest run               # 16 tests, all passing
 ```
-This module has no DB/exchange dependency, so every test above runs with no external services.
+Risk Engine tests (`tests/unit/test_risk_capital_concurrency.py` and the rest of `app/risk/`'s 124 tests, merged onto this trunk — see `DECISIONS.md` ADR-030) have no DB/exchange dependency; the concurrency tests use real `threading.Thread`s against a shared `RiskEngine`, still no external infra required. AI Advisory tests (`app/ai_advisory/`'s 141 tests, merged onto this trunk — see `DECISIONS.md` ADR-031) have no DB/exchange dependency either, and the default `MockLLMProvider` (used unless `LLM_OPENROUTER_API_KEY` is set) makes no network call — every test above runs with no external services and no LLM API cost.
 
-**Everything else (Target — Phase 1):** exact commands will be finalized with the Phase 1 tooling setup, expected shape:
-```
-# Backend (once Phase 1+ adds DB/exchange-dependent code)
-pytest                     # unit + integration (integration requires docker-compose services up)
-pytest -m unit             # unit only, fast, no infra required
+Tests in `tests/unit/test_forecasting_chronos_model.py` (the real Chronos-Bolt adapter, mocked pipeline) `pytest.importorskip` on `torch`/`chronos` — they're skipped, not failed, when the optional `forecasting` extra isn't installed. Every other forecasting test (baselines, input pipeline, filter, cache, health, registry, evaluation, calibration, market-data adapter, `ForecastAwareStrategy`, storage, service, API) requires no optional dependency and always runs.
 
-# Frontend
-npm test                   # or pnpm test
-```
+Every backend integration test in `tests/integration/` uses either `MockExchangeProvider`/`MockWebSocketFeed`, `respx`-mocked HTTP, or an in-memory sqlite DB via `tests/conftest.py` fixtures — none require live CoinDCX credentials or a running Postgres/Redis. No `live_sandbox`-marked tests exist yet (would require real CoinDCX sandbox credentials, out of scope without them).
+
+**Demo Trading / Backtesting / Replay tests** (`tests/unit/test_order_state_machine.py`, `test_fees.py`, `test_slippage.py`, `test_market_simulator.py`, `test_stops.py`, `test_position_and_ledger.py`, `test_risk_gate.py`, `test_demo_engine.py`, `test_replay_engine.py`, `test_metrics.py`; `tests/integration/test_demo_trading_api.py`, `test_backtest_api.py`, `test_replay_api.py`, `test_recovery.py`; `tests/security/test_no_live_execution.py`) cover: every order-state-machine transition (valid and invalid), fee/slippage/spread computation, order-book-walk and synthetic-candle-volume liquidity, partial fills, stop-loss/take-profit/trailing-stop trigger logic (including a no-look-ahead test asserting ATR computed on a fixed window is unaffected by appending a "future" bar with a wide range beyond that window), the full demo order lifecycle end-to-end through the real HTTP API, replay determinism (same input → byte-identical equity curve regardless of step-by-step vs. `run_to_completion`), metrics' "label unavailable, don't fabricate" behavior, and application-restart recovery (a second `TestClient`/app instance against the same on-disk SQLite file recovers open orders, positions, portfolio, and trade history byte-for-byte).
+
+**Strategy Engine tests** (`tests/unit/test_indicators.py`, `test_feature_pipeline.py`, `test_regime.py`, `test_strategies.py`, `test_ensemble.py`, `test_filters.py`, `test_lookahead.py`, `test_warmup.py`, `test_timeframe_alignment.py`, `test_determinism.py`, `test_versioning.py`, `test_normalization.py`, `test_position_awareness.py`; `tests/integration/test_api.py`, `test_backtest_integration.py`, `test_market_data_to_signal.py`; `tests/security/test_strategy_engine_isolation.py`) cover indicator correctness against known values, look-ahead-safety via prefix-stability (an indicator's value at index i never changes when more future data is appended), regime detection, the 5 reference strategies' entry/exit logic, ensemble conflict resolution, the filter chain, and the strategy engine's own execution/credential isolation boundary.
+
+**Forecasting tests** (138 tests — `tests/unit/test_forecasting_schema.py`, `test_forecasting_input_pipeline.py` via `test_forecasting_lookahead.py`, `test_forecasting_market_data_adapter.py`, `test_forecasting_baselines.py`, `test_forecasting_evaluation.py`, `test_forecasting_filter.py`, `test_forecasting_cache.py`, `test_forecasting_health.py`, `test_forecasting_registry.py`, `test_forecasting_calibration.py`, `test_forecasting_chronos_model.py`, `test_forecasting_trading_evaluation.py`; `tests/integration/test_forecasting_storage.py`, `test_forecasting_service.py`, `test_forecasting_api.py`, `test_forecasting_backtest_integration.py`; `tests/security/test_forecasting_isolation.py`) cover:
+- **Leakage** (`test_forecasting_lookahead.py`): explicit future-candle injection (rejected — a `MarketDataWindow`/`ForecastInput` cannot be constructed with data past `as_of`), timestamp gaps, duplicate timestamps, insufficient history, stale data, unsupported horizons — every one must and does fail validation rather than silently proceeding.
+- **Reproducibility**: identical input → identical output, both for the baselines (pure functions, `test_forecasting_baselines.py::test_baseline_reproducibility_same_input_same_output`) and the Chronos-Bolt adapter's own transformation logic against a mocked pipeline (`test_forecasting_chronos_model.py::test_reproducibility_same_mocked_input_same_output`).
+- **Failure modes**: model unavailable (dependency missing, weight download fails, or hangs past a bounded timeout — `test_generate_forecast_raises_model_unavailable_for_unloadable_model`/`..._when_load_hangs`), invalid/missing/corrupt input, model initialization failure.
+- **Trading-relevant / incremental-value**: `test_forecasting_backtest_integration.py` reuses the Strategy Engine's own no-look-ahead backtest runner to run a reference strategy twice (with and without the forecast filter) over the identical candle sequence, and asserts the forecast-filtered run's trade count is never greater than the baseline's (structural proof the filter can only downgrade, never add, a trade).
+- **Safety** (`tests/security/test_forecasting_isolation.py`): no forbidden import (`app.exchanges`/`app.execution`/`app.services.credential_vault`), `Forecast` is frozen inert data with no action method, no credential-shaped field on `Forecast`/`ForecastMetadata`, `ForecastFilter` exposes only `evaluate()`, `ForecastAwareStrategy.generate_signal` is proven via AST inspection to construct only `SignalAction.HOLD`, and no module references `live_trading_enabled`/`LIVE_TRADING_ENABLED`.
+
+A true end-to-end Chronos-Bolt weight download could not be exercised in this session's sandbox (`huggingface.co` is blocked by the network egress policy — verified directly; see `docs/model-selection.md` §9), so `test_forecasting_chronos_model.py` mocks the pipeline's `predict_quantiles` return value against the actually-installed `chronos-forecasting==2.3.1` package's real method signatures (verified via `help()` introspection before writing the adapter, not guessed).
 
 ## 6. CI Enforcement
 
-Per `DEPLOYMENT.md` §3: lint, type-check, and the full test suite (excluding any explicitly-marked live-sandbox tests) run on every PR and must pass before merge. No skipping CI checks (`--no-verify` or equivalent) except in the rare, explicitly user-approved cases described in the project's git safety rules.
+Per `DEPLOYMENT.md` §3 and `.github/workflows/ci.yml` (now implemented — see `DECISIONS.md` ADR-020/ADR-021): lint, type-check, and the full test suite run on every PR/push and must pass before merge. The `forecasting` optional extra (`chronos-forecasting`/`torch`) is *not* installed in CI — `test_forecasting_chronos_model.py`'s tests skip via `pytest.importorskip` rather than failing, keeping CI fast and independent of Hugging Face Hub network access. No skipping CI checks (`--no-verify` or equivalent) except in the rare, explicitly user-approved cases described in the project's git safety rules.
 
 ## 7. Manual/UI Verification
 
-Per project-wide standards, UI or frontend changes (Phase 14 onward) must be manually exercised in a real browser (golden path + key edge cases) before being reported complete — automated tests verify correctness, not the actual look-and-feel or a end-to-end lived experience, and both are required.
+Per project-wide standards, UI or frontend changes must be manually exercised in a real browser (golden path + key edge cases) before being reported complete — automated tests verify correctness, not the actual look-and-feel or an end-to-end lived experience, and both are required.
+
+Verified this session (Forecasting dashboard, `/forecasting`): register → login → seed candles → select a baseline model → generate forecast → current price/direction/expected-return/uncertainty tiles populate → chart renders the dashed prediction path + shaded interval band, clearly labeled "PREDICTION — ... not realized price" → predicted-steps table, model health table, and recent-forecasts table all populate correctly. Console checked clean of unexpected errors.
+
+This same manual pass caught a real bug no automated test had caught: selecting `chronos-bolt-small` (whose weight download is blocked by this sandbox's network policy) hung the "Generating…" button indefinitely, because `ForecastingService` was calling `ForecastModel`/registry methods synchronously inside an async route handler, blocking FastAPI's entire event loop. Fixed by running those calls through `asyncio.to_thread` with a bounded `asyncio.wait_for` (see `DECISIONS.md` and the Phase 8 commit); re-verified live in the browser that the same flow now resolves to a visible, styled error banner within the timeout window, with the form remaining interactive throughout.
 
 ## 8. Status
 
-The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials. `ruff`, `black`, and `mypy --strict` are all clean over `app/`. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside this module since no other application code exists yet.
+600 backend tests (pre-merge trunk) + 16 frontend tests + 124 Risk Engine tests + 141 AI Advisory tests (all newly merged this session) — re-run the full suite after this merge and correct this count with the actual combined pass/fail status before trusting it. Backend line coverage is not freshly measured. No coverage threshold is enforced in CI yet. `decision_pipeline/`/`forward_testing/`/`analytics/`/`notifications/` don't exist yet.
+
+- `risk/` now has two gates: the thin integration-boundary `BasicDemoRiskGate` (`app/risk/interface.py`, covered by `tests/unit/test_risk_gate.py`, actually wired into `DemoExecutionEngine`) and the fuller standalone `RiskEngine` (`backend/app/risk/`, see `docs/risk-engine.md` — every `RiskConfiguration` validation branch and hard ceiling, every position-sizing method, every state tracker, every pipeline rule/branch, real-thread concurrency tests proving the capital ledger cannot be double-spent, the API layer, and the CRITICAL tests named explicitly in its task spec: capital safety incl. concurrency, drawdown, daily loss, stop-loss-required, live-safety — covered by its own 124 tests, not yet wired into the Execution Engine). The "must cover every rule/branch" bar in §3 is met by each gate's own suite, but the two are not yet unified into one tested end-to-end path.
+- `ai_advisory/` (`backend/app/ai_advisory`, see `docs/llm-architecture.md`) has its own 141 tests (unit/security/prompt-injection/integration): evidence/schema/validator correctness, numeric-sanity rejection (out-of-range zones, wrong-direction stops/targets, NaN/Infinity), cache/rate-limit/budget behavior (including "a rejected pre-check never itself counts as spend"), trigger-system gating (proving no call happens on every tick), decision-policy worked examples, provider failure modes (timeout/unavailable/rate-limited/model-unavailable/empty response, each with retry-then-fallback), its own CRITICAL SECURITY TESTS (no forbidden imports, no credential-shaped fields, no order-placement-shaped methods, non-`VALID` decisions always resolve to `HOLD`), and adversarial prompt-injection tests (malicious news/fake signals/malformed evidence/injected JSON — all structurally neutralized). An integration test wires a real Strategy Engine `Signal` through evidence-building to a mock LLM decision and back, proving genuine reuse rather than a parallel stand-in. Its `DecisionEvidence` still needs a caller to hand-supply forecast/portfolio/risk data — not yet auto-read from the trunk's real Forecasting/Risk Engine output.
+
+**Mandatory critical safety tests** (task spec): `tests/security/test_no_live_execution.py` (demo orders), `tests/security/test_strategy_engine_isolation.py` (Strategy Engine), `tests/security/test_forecasting_isolation.py` (Forecasting layer), the Risk Engine's own security suite (import-boundary/credential-field/never-increases-risk, `tests/security/test_risk_critical.py` et al.), and the AI Advisory layer's own security suite (import-boundary/credential-field/no-order-placement, prompt-injection) each independently prove their respective layer cannot reach a real CoinDCX order endpoint, exchange credentials, or bypass the layer beneath it. All passed pre-merge; re-verify post-merge.

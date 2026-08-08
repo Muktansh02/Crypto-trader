@@ -61,7 +61,7 @@ def test_bollinger_bands_ordering():
     candles = trending_candles(40)
     closes = [c.close for c in candles]
     upper, middle, lower = ind.bollinger_bands(closes, period=20, num_std=2.0)
-    for u, m, low in zip(upper, middle, lower):
+    for u, m, low in zip(upper, middle, lower, strict=False):
         if u is None:
             continue
         assert low <= m <= u
@@ -93,7 +93,7 @@ def test_rate_of_change_and_momentum():
 def test_vwap_cumulative_within_typical_price_bounds():
     candles = trending_candles(20)
     out = ind.vwap(candles, period=None)
-    for c, v in zip(candles, out):
+    for c, v in zip(candles, out, strict=False):
         assert v is not None
         assert min(c.low, v) <= max(c.high, v)  # sanity: vwap is a real number near price
 

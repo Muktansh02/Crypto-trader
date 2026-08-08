@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.domain.market import Timeframe
+from app.strategies.market_types import Timeframe
 
 
 class SignalAction(str, Enum):

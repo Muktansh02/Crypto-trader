@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from app.domain.market import Timeframe
 from app.domain.position import flat_position
 from app.domain.signal import SignalAction
 from app.strategies.base import StrategyContext, build_config
+from app.strategies.market_types import Timeframe
 from app.strategies.trend_following import TrendFollowingStrategy
 from tests.fixtures.sample_candles import trending_candles, window_from
 

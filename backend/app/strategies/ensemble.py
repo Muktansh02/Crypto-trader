@@ -166,7 +166,8 @@ def _weighted_vote(
     return (
         action,
         min(1.0, score / total_weight),
-        f"{method_name} vote favors {action} (score {score:.2f}/{total_weight:.2f}): {_describe_tally(tally)}",
+        f"{method_name} vote favors {action} "
+        f"(score {score:.2f}/{total_weight:.2f}): {_describe_tally(tally)}",
     )
 
 

@@ -25,138 +25,212 @@ Conventions: `[ ]` not started, `[~]` in progress, `[x]` done. Group tasks under
 - [x] Write `CONTRIBUTING.md`
 - [x] Commit full documentation suite
 
-## Strategy & Signal Intelligence Engine (standalone module — see `docs/strategy-engine.md`)
+## Phase 1 — Foundations (PARTIAL — CI/docker/pre-commit merged from `phase-1-project-scaffold`, see `DECISIONS.md` ADR-020/ADR-021; RBAC/refresh-rotation still open, see ADR-023)
 
-Built under a task-supplied "Phase 6" label that does not match this file's phase numbering (see note on Phase 4 below and `DECISIONS.md` ADR-009). Tracked here separately since it doesn't cleanly satisfy any single phase's acceptance criteria as written.
+- [x] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6 (subset actually needed so far)
+- [x] Initialize backend Python project (`backend/pyproject.toml`, `requirements.txt`/`requirements-dev.txt`)
+- [x] Initialize frontend TypeScript/Next.js project
+- [x] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis) — config-validated, not build-verified (no Docker daemon in sandbox)
+- [x] Configure `pydantic-settings`-based config loading + `.env.example` (backend and frontend)
+- [x] Set up structured logging (`structlog`)
+- [x] Set up Alembic migrations tooling
+- [x] Create base DB schema: `users`, `accounts` — **no `roles`/`user_roles` table yet**
+- [~] Implement JWT auth: issuance done (`/auth/register`, `/auth/login`), Argon2id password hashing done; refresh-token *consumption* endpoint not implemented
+- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`) — reference design exists on `phase-3-auth-vault` branch, not merged
+- [x] Set up GitHub Actions CI (lint, type-check, unit tests, build) — `.github/workflows/ci.yml`
+- [x] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
+- [x] Write foundational unit/integration tests for auth (`tests/integration/test_api_auth_and_exchange.py`)
+- [x] Update `API_REFERENCE.md` with implemented auth endpoints
+- [x] Update `DATABASE.md` with implemented schema
+- [x] Update `CHANGELOG.md`
 
-- [x] `IStrategy` interface, `ParameterSpec`/`StrategyConfig` (typed, versioned, in-memory), strategy registry
-- [x] Causal indicator library (SMA/EMA/RSI/MACD/ATR/Bollinger/ADX/ROC/Momentum/VWAP) with explicit warm-up/`NOT_READY` handling
-- [x] Look-ahead-safe feature pipeline + Data Quality Gate
-- [x] Deterministic market-regime detector
-- [x] 5 reference strategies (trend-following, momentum, mean-reversion, breakout, DCA)
-- [x] Signal ensemble/aggregator (5 methods, conflict-safe, defaults to HOLD)
-- [x] Signal filter chain (confidence/RR/liquidity/volatility/cooldown/dedup/regime/position)
-- [x] Scope-limited no-look-ahead backtest runner + transaction costs + benchmarks + metrics
-- [x] Static import-boundary safety guard + CRITICAL SAFETY TEST
-- [x] Unauthenticated in-process API layer (strategies/signals/regimes/backtests)
-- [x] 122 tests (unit/integration/security); `ruff`/`black`/`isort`/`mypy --strict` clean
-- [ ] DB-backed strategy config persistence (needs Phase 1)
-- [ ] Wiring to real exchange/market-data (needs Phases 2–3)
-- [ ] Auth on the API layer (needs Phase 1)
-- [ ] Full (vectorized + event-driven, job-persisted) Backtesting Engine (needs Phase 7 proper)
-- [ ] Market Regime Visualization / Strategy Comparison / Signal Explorer frontend (needs Phase 14)
+## Phase 2 — Exchange Integration Layer ✅ DONE (this session)
 
-## Phase 1 — Foundations (not started)
+- [x] Define `ExchangeProvider` interface (`app/exchanges/base.py`) — this repo's name for `IExchangeAdapter`
+- [x] Define shared domain models (`Ticker`, `OrderBook`, `Candle`, `Market`, `Trade`, `ExchangeAccount`, `ExchangeBalance`, `ExchangeConnectionStatus`) — **deliberately no `OrderRequest`/`OrderResult`**, no execution capability exists
+- [x] Implement `CoinDCXProvider`: HMAC auth (`app/exchanges/coindcx/auth.py`)
+- [x] Implement `CoinDCXProvider`: balance/ticker/orderbook/OHLCV REST calls
+- [ ] ~~Implement `CoinDCXProvider`: order placement/cancellation/status~~ — **explicitly out of scope**, no such method exists on `ExchangeProvider`
+- [x] Implement `CoinDCXProvider`: WebSocket market-data subscription + reconnection/backoff (`app/exchanges/coindcx/websocket.py`) — channel/event names are best-effort, see `DECISIONS.md` ADR-009
+- [ ] ~~Implement `CoinDCXProvider`: WebSocket account-update subscription~~ — not documented/confirmed anywhere reachable; not implemented
+- [x] Implement `ExchangeError` hierarchy + CoinDCX error-code mapping
+- [x] Implement adapter factory/registry (`app/exchanges/registry.py`)
+- [x] Implement encrypted storage/retrieval of exchange API credentials (`app/services/credential_vault.py`, envelope encryption)
+- [x] Integration tests: `respx`-mocked HTTP (no CoinDCX sandbox was reachable in this environment) — `tests/integration/test_coindcx_provider.py`, `test_mock_provider.py`
+- [x] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md`
+- [x] Update `CHANGELOG.md`
 
-- [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
-- [ ] Initialize backend Python project (dependency management, `pyproject.toml`)
-- [ ] Initialize frontend TypeScript/Next.js project
-- [ ] Set up `docker-compose.yml` (API, frontend, PostgreSQL+TimescaleDB, Redis)
-- [ ] Configure `pydantic-settings`-based config loading + `.env.example`
-- [ ] Set up structured logging (`structlog` or equivalent)
-- [ ] Set up Alembic migrations tooling
-- [ ] Create base DB schema: `users`, `accounts`, `roles`
-- [ ] Implement JWT auth (issuance, refresh, password hashing)
-- [ ] Implement RBAC scaffolding (`admin`/`trader`/`viewer`)
-- [ ] Set up GitHub Actions CI (lint, type-check, unit tests, build)
-- [ ] Add pre-commit hooks (`black`, `isort`, `ruff`, `eslint`, `prettier`)
-- [ ] Write foundational unit/integration tests for auth
-- [ ] Update `API_REFERENCE.md` with implemented auth endpoints
-- [ ] Update `DATABASE.md` with implemented schema
-- [ ] Update `CHANGELOG.md`
+## AI Advisory / LLM Market Intelligence Engine (standalone module, merged onto trunk — see `docs/llm-architecture.md`)
 
-## Phase 2 — Exchange Integration Layer (not started)
+Built under a task-supplied "Phase 8" label that does not match this file's phase numbering (see note on Phase 9 below and `DECISIONS.md` ADR-031). Tracked here separately since it doesn't cleanly satisfy any single phase's acceptance criteria as written.
 
-- [ ] Define `IExchangeAdapter` interface
-- [ ] Define shared domain models (`Ticker`, `OrderBook`, `Candle`, `OrderRequest`, `OrderResult`, `AccountBalance`)
-- [ ] Implement `CoinDCXAdapter`: HMAC auth
-- [ ] Implement `CoinDCXAdapter`: balance/ticker/orderbook/OHLCV REST calls
-- [ ] Implement `CoinDCXAdapter`: order placement/cancellation/status
-- [ ] Implement `CoinDCXAdapter`: WebSocket market-data subscription + reconnection/backoff
-- [ ] Implement `CoinDCXAdapter`: WebSocket account-update subscription
-- [ ] Implement `ExchangeError` hierarchy + CoinDCX error-code mapping
-- [ ] Implement adapter factory/registry
-- [ ] Implement encrypted storage/retrieval of exchange API credentials
-- [ ] Integration tests against CoinDCX sandbox/testnet or recorded fixtures
-- [ ] Update `API_REFERENCE.md`, `DATABASE.md` (credential storage), `SECURITY.md` if needed
-- [ ] Update `CHANGELOG.md`
+- [x] `DecisionEvidence` standardized evidence packet (reuses real Strategy Engine `Signal`/`MarketRegime`; documented placeholders for forecast/portfolio/risk) + per-item freshness/staleness tracking
+- [x] `LLMProvider` abstraction: `OpenRouterProvider` (isolated, key-safe) + offline `MockLLMProvider` (default when no API key configured) + optional `FallbackProvider`
+- [x] Configurable `FAST_MODEL`/`DEEP_MODEL` routing by `AnalysisMode` — no model name hardcoded outside config (`docs/llm-model-selection.md`)
+- [x] Versioned prompts (`decision-analysis-v1`, `post-trade-analysis-v1`) — system/evidence/task/schema separation, explicit prompt-injection defense, hallucination defense (`UNKNOWN` over invention)
+- [x] Strict JSON Schema + `LLMRawDecision`/`LLMDecisionContext` validation: schema/enum, NaN/Infinity rejection, numeric-sanity zone checks, `extra="forbid"`
+- [x] `DecisionCache` (fingerprint/TTL), `RateLimiterGroup` (per-minute/hour/concurrency), `BudgetGuard` (daily/monthly/per-request), cost/token estimation
+- [x] `TriggerEvaluator` (4 analysis modes, event-driven — no per-tick calls) + `EvidenceAgreementScore`/`DecisionQuality` + `DefaultDecisionPolicy` (Strategy+Forecast+LLM combination, ADR-004-safe)
+- [x] `AuditTrail` (append-only) + `DecisionOutcome` research tracking + post-trade analysis (separate, non-mutating record)
+- [x] Static import-boundary safety guard + credential-shaped-field guard + CRITICAL SECURITY TESTS + adversarial prompt-injection tests
+- [x] Unauthenticated in-process API layer (`/api/v1/ai/analyze`, `/decisions`, `/decisions/{id}`, `/budget`)
+- [x] 141 tests (unit/security/prompt-injection/integration) — merged onto the trunk's existing suite, see `TESTING.md` for the combined post-merge count
+- [x] Mounted onto the trunk's running app at `/api/v1/ai` (`app/main.py`, this session's merge — see `DECISIONS.md` ADR-031)
+- [ ] DB-backed decision/audit persistence (the trunk already has a DB — this engine just isn't using it yet)
+- [ ] **Auto-assemble `DecisionEvidence` from the trunk's real Strategy Engine / Forecasting Service / Risk Engine / Portfolio output** instead of requiring a caller to hand-supply it — the trunk now has all of these, this module just isn't reading them yet; this is the most important open item, and largely Decision Pipeline (Phase 10) scope
+- [ ] Auth on the API layer (the trunk already has JWT auth — `ai_router.py` isn't gated by it yet)
+- [ ] Wiring into the real multi-source Signal Aggregator / Decision Pipeline (needs Phase 10)
+- [ ] Historical-simulation/backtest sampling integration (the trunk's Backtesting Engine exists — this engine isn't hooked into it yet)
+- [ ] AI Intelligence Dashboard / Decision Inspector frontend (needs Phase 14)
+- [ ] Ablation / cost-vs-value experiment runner (research follow-up, not yet built)
 
-## Phase 3 — Market Data & Storage (not started)
+## Risk, Position Sizing & Capital Management Engine (standalone module, merged onto trunk — see `docs/risk-engine.md`)
 
-- [ ] Market Data Service: live ingestion + normalization
-- [ ] TimescaleDB hypertables for OHLCV/tick data
-- [ ] Historical OHLCV backfill job
-- [ ] Redis caching for hot ticker/orderbook snapshots
-- [ ] Retention + continuous-aggregate policies
-- [ ] Tests: ingestion correctness, backfill completeness, query performance
-- [ ] Update `DATABASE.md`, `CHANGELOG.md`
+Built under a task-supplied "Phase 9" label that does not match this file's phase numbering (this repo's Phase 5 is "Risk Engine"; see note on Phase 5 below and `DECISIONS.md` ADR-030). Tracked here separately since it doesn't cleanly satisfy Phase 5's acceptance criteria as written (no DB, no auth, no real Portfolio Service, not yet wired in front of the Execution Engine).
 
-## Phase 4 — Strategy Engine & Technical Indicators (blocked on Phases 1–3; logic largely prototyped standalone)
+- [x] Versioned, validated `RiskConfiguration` with hard platform ceilings (no profile, including AGGRESSIVE, can exceed them) + `conservative`/`balanced`/`aggressive`/`default_safe` profiles
+- [x] `RiskDecisionContext` built on the *existing* Strategy Engine `Signal`/`PositionState` models (no duplication)
+- [x] Modular position-sizing engine: fixed-capital, fixed-%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted — safest candidate always wins
+- [x] Thread-safe, atomic capital reservation ledger (`CapitalLedger.try_reserve`) — proven race-free with real threads
+- [x] Full ordered risk pipeline (`RiskEngine.evaluate`): data quality gate, spot-only short protection, exposure/single-asset/correlated-group caps, position-count limits, liquidity/spread/slippage/volatility checks, circuit breakers, loss-streak/strategy-health gate, regime- and evidence-based multipliers, stop-loss/take-profit/risk-reward validation, order-frequency/cooldown/duplicate-signal protection, atomic sizing + reservation
+- [x] Daily/weekly loss limits with timezone-aware reset boundary; account-level drawdown circuit breaker with manual-reset recovery policy
+- [x] All nine circuit breaker types (`DAILY_LOSS`, `MAX_DRAWDOWN`, `RAPID_LOSS`, `ABNORMAL_VOLATILITY`, `ABNORMAL_SPREAD`, `MARKET_DATA_FAILURE`, `EXECUTION_FAILURE`, `REPEATED_STRATEGY_LOSS`, `SYSTEM_HEALTH`); emergency stop; server-side kill switch (env-forceable, default off)
+- [x] In-memory, append-only, bounded `RiskEventLog` (decisions, breaker trips, emergency-stop toggles, config version changes) — Rejected Trade Explorer / Risk Rule Inspector data source
+- [x] Static import-boundary safety guard (reuses the Strategy Engine's scanner) + credential-field blocklist + structural "never increases risk" guarantee on `RiskDecision`
+- [x] Unauthenticated in-process API layer (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, equity/exit bookkeeping hooks, audit-log endpoints)
+- [x] Backtest integration: every BUY/SELL signal from the existing Strategy Engine backtest runner can be risk-gated end to end
+- [x] 124 new tests (unit/integration/security), incl. real-thread concurrency tests and the CRITICAL tests named in the task spec (capital safety, drawdown, daily loss, stop-loss-required, live-safety); merged onto the trunk's existing suite — see `TESTING.md` for the combined post-merge count
+- [x] Mounted onto the trunk's running app at `/api/v1/risk` (`app/main.py`, this session's merge — see `DECISIONS.md` ADR-030)
+- [ ] DB-backed `RiskConfiguration`/audit-log persistence (needs DB-backed config work, not just Phase 1 existing — the trunk already has a DB, this engine just isn't using it yet)
+- [ ] Auth on the API layer (the trunk already has JWT auth — `risk_router.py` isn't gated by it yet)
+- [ ] Real Portfolio Service for exposure/PnL instead of the risk-owned `RiskEngineState` bookkeeping stand-in (needs Phase 13)
+- [ ] **Unify with `BasicDemoRiskGate` and wire in front of `DemoExecutionEngine`** so approved decisions actually gate real demo orders (needs Decision Pipeline, Phase 10) — this is the most important open item
+- [ ] Real order-book/liquidity/correlation data feed (the trunk's exchange/market-data layer exists — this engine isn't consuming it yet)
+- [ ] Risk Dashboard / Risk Rule Inspector / Rejected Trade Explorer frontend (needs Phase 14)
+- [ ] Continuously-monitored trailing-stop updater tied to live price ticks (needs Phase 11)
 
-Note: the "Strategy & Signal Intelligence Engine" section above already implements the `IStrategy` interface, indicator library, and 5 reference strategies (more than the 2 required here) as a standalone module with in-memory config. This phase is still "not started" in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed persistence and real market-data wiring — but the core logic does not need to be rewritten, only integrated, when Phases 1–3 land.
+## Phase 3 — Market Data & Storage ✅ DONE (this session)
 
-- [x] Define `IStrategy` interface and `StrategySignal` (`Signal`) model — done standalone, see above
-- [x] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, volume indicators — done standalone, see above
-- [ ] Per-timeframe indicator caching (not implemented — each `compute_features` call recomputes)
-- [x] Reference strategy #1 (trend-following) — done standalone
-- [x] Reference strategy #2 (mean-reversion) — done standalone (plus momentum, breakout, DCA)
-- [ ] Strategy configuration storage (DB-backed, versioned) — needs Phase 1
-- [x] Tests against known fixture windows — done standalone (122 tests)
-- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version
+- [x] Market Data Service: live ingestion + normalization (`app/services/market_data_service.py`)
+- [x] TimescaleDB hypertables for OHLCV/tick data (migration `0001`, conditional on extension presence — not verified against a real Postgres+TimescaleDB instance, none available in the session sandbox)
+- [x] Historical OHLCV backfill job (`app/services/historical_downloader.py`) — backfill/incremental/scheduled/manual, resumable, deduped
+- [x] Redis caching for hot ticker/orderbook snapshots (`app/services/cache.py`, fails soft)
+- [x] Retention policies (90d trades, 30d ticker/orderbook snapshots, 180d connection events) — **no continuous aggregates yet** (not needed until a consumer requires multi-timeframe rollups)
+- [x] Tests: ingestion correctness, backfill resumability/dedup (`tests/integration/test_market_data_service.py`, `test_historical_downloader.py`) — **query performance not benchmarked** (no real Postgres+TimescaleDB instance available)
+- [x] Update `DATABASE.md`, `CHANGELOG.md`
 
-## Phase 5 — Risk Engine (not started)
+### Additional (beyond this repo's own Phase 2/3 scope, done because the external task spec required them)
 
-- [ ] Position sizing: fixed-fractional
-- [ ] Position sizing: volatility-adjusted
-- [ ] Exposure caps: per-asset, per-strategy, portfolio-level
-- [ ] Max daily loss / drawdown circuit breaker + auto-flatten
-- [ ] Stop-loss / take-profit enforcement
-- [ ] Trailing-stop management
-- [ ] Manual kill switch
-- [ ] Automatic kill switch triggers
-- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live)
-- [ ] Unit tests per risk rule
-- [ ] Integration test: kill switch blocks all order placement
-- [ ] Update `RISK_ENGINE.md`, `CHANGELOG.md`
+- [x] Reusable async HTTP client with retries/backoff/circuit breaker (`app/services/http_client.py`, `circuit_breaker.py`)
+- [x] Central rate-limit manager (`app/services/rate_limiter.py`)
+- [x] Order-book state manager: snapshot/delta/staleness/sequence-gap/duplicate detection (`app/services/orderbook_manager.py`)
+- [x] Market-data freshness/health tracker (`app/services/market_health.py`)
+- [x] `MockExchangeProvider` + `MockWebSocketFeed` (`app/exchanges/mock/`)
+- [x] Minimal read-only FastAPI app (auth, exchange connection, account, market data, health endpoints)
+- [x] Minimal Next.js frontend: connection page + dashboard widgets, verified end-to-end in a real browser
+- [x] 115 backend tests + 9 frontend tests, `ruff`/`mypy`/`eslint`/`tsc` clean
 
-## Phase 6 — Execution Engine & Demo Trading (not started)
+## Phase 4 — Strategy Engine & Technical Indicators ✅ DONE (merged from `phase-6-strategy-signals`, see `DECISIONS.md` ADR-020/ADR-024)
 
-- [ ] OMS: idempotent order submission (client order IDs)
-- [ ] OMS: retry/backoff on transient errors
-- [ ] OMS: reconciliation loop
-- [ ] `SimulatedExecutionAdapter`
-- [ ] Wire Demo mode end-to-end (Strategy → Risk → Execution(sim) → Portfolio)
-- [ ] Tests: simulated fills, partials, cancellations
-- [ ] Update `API_REFERENCE.md`, `CHANGELOG.md`
+- [x] Define `IStrategy` interface and `StrategySignal` model — `app/strategies/interface.py` (original boundary stub) plus a real `IStrategy` ABC in `app/strategies/base.py`
+- [x] Indicator library: SMA/EMA, RSI, MACD, Bollinger Bands, ATR, ADX, ROC, Momentum, VWAP — `app/strategies/features/indicators.py`
+- [x] Per-timeframe indicator caching — `app/strategies/features/pipeline.py`'s `FeatureSet`
+- [x] Reference strategy #1 (trend-following) — `app/strategies/trend_following.py`
+- [x] Reference strategy #2 (mean-reversion) — `app/strategies/mean_reversion.py`
+- [x] 3 additional reference strategies (momentum, breakout, DCA) — beyond the ROADMAP minimum of 2
+- [ ] Strategy configuration storage (DB-backed, versioned) — configured per-request via `StrategyConfig`, not persisted
+- [x] Tests against known fixture windows — `tests/unit/test_strategies.py`, `tests/unit/test_lookahead.py`, `tests/unit/test_warmup.py`, `tests/unit/test_indicators.py`
+- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`, `docs/strategy-engine.md`
 
-## Phase 7 — Backtesting Engine (not started)
+## Phase 5 — Risk Engine (two gates exist, not yet unified — see DECISIONS.md ADR-019/ADR-030)
 
-- [ ] Vectorized backtest mode
-- [ ] Event-driven backtest mode
-- [ ] No-look-ahead-bias enforcement (simulation-clock windowing)
-- [ ] Backtest job runner + result persistence
-- [ ] Reuse Analytics report format
-- [ ] Regression tests against known reference strategy/window
-- [ ] Update `TESTING.md`, `CHANGELOG.md`
+Note: the "Risk, Position Sizing & Capital Management Engine" section above already implements position sizing, exposure caps, circuit breakers, kill switch, and per-decision risk limits as a standalone module (merged onto this trunk this session) with in-memory config. This phase isn't complete in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed config, auth, a real Portfolio Service, and unification with the gate `DemoExecutionEngine` actually consults (`BasicDemoRiskGate`) — but the core logic does not need to be rewritten, only integrated and unified.
 
-## Phase 8 — Forecasting Models (not started)
+- [x] Position sizing: fixed-fractional (fixed-capital/fixed-% methods) — done standalone, see above
+- [x] Position sizing: volatility-adjusted (plus ATR-based, confidence-adjusted, liquidity-adjusted — exceeds the 2 required) — done standalone, see above
+- [x] Exposure caps: per-asset, per-strategy, portfolio-level (plus correlated-group) — done standalone, see above; `BasicDemoRiskGate` separately covers account-level-only caps and is the one actually wired into `DemoExecutionEngine` today
+- [x] Max daily loss / drawdown circuit breaker — done standalone, see above; **auto-flatten not implemented** (needs the standalone engine wired to the real Execution Engine to actually close positions — the breaker halts *new* entries today)
+- [x] Stop-loss / take-profit enforcement (validation at decision time, standalone engine; simulation-side enforcement separately in `app/execution/stops.py`) — done, see above
+- [x] Trailing-stop management (never moves backward — `app/execution/stops.py::TrailingStopState`/`advance_trailing_stop`); continuous monitoring tied to live price ticks via the standalone engine still needs Phase 11
+- [x] Manual kill switch — done standalone, see above
+- [x] Automatic kill switch triggers (drawdown/daily-loss circuit breakers feed into the same reject path) — done standalone; exchange-connectivity-loss/reconciliation-drift triggers need Phase 13
+- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live) — profiles exist (CONSERVATIVE/BALANCED/AGGRESSIVE) but not yet mode-scoped; needs DB-backed config storage
+- [x] Unit tests per risk rule — `tests/unit/test_risk_gate.py` (`BasicDemoRiskGate`) + the standalone engine's own 124 tests
+- [x] Integration test: kill switch blocks all order placement — done standalone against the `RiskEngine` gate (`tests/integration/test_risk_pipeline.py`); needs re-verification against the real Execution Engine once the two gates are unified
+- [ ] **Unify `RiskEngine` and `BasicDemoRiskGate` into one mandatory gate in front of `DemoExecutionEngine`** — the most important remaining item, Decision Pipeline (Phase 10) scope
+- [x] Update `RISK_ENGINE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version + unification above
 
-- [ ] Define `ForecastingService` interface
-- [ ] Decide + document model registry approach (`DECISIONS.md`)
-- [ ] Train/integrate baseline forecasting model (offline)
-- [ ] Production inference wiring (versioned artifact loading)
-- [ ] Latency/perf validation
-- [ ] Update `ARCHITECTURE.md` if implementation deviates, `CHANGELOG.md`
+## Phase 6 — Execution Engine & Demo Trading ✅ DONE (this session — task-spec "Phase 5")
 
-## Phase 9 — AI Advisory Layer (Claude Integration) (not started)
+- [x] OMS: idempotent order submission (client order IDs) — `Order.client_order_id`
+- [ ] OMS: retry/backoff on transient errors — N/A for Demo mode (no exchange calls); relevant only once Live mode exists
+- [ ] OMS: reconciliation loop — N/A for Demo mode; relevant only once Live mode exists
+- [x] `SimulatedExecutionAdapter` — `DemoExecutionEngine` (`app/execution/demo_engine.py`), composing `market_simulator.py`/`stops.py`/`fees.py`/`slippage.py`/`latency.py`/`state_machine.py`
+- [x] Wire Demo mode end-to-end (Strategy → Risk → Execution(sim) → Portfolio) — manual/API-driven order placement → `BasicDemoRiskGate` → `DemoExecutionEngine` → `VirtualLedger`/`Position` (no automated Strategy Engine exists yet to originate signals — orders are placed manually via `/api/v1/demo/accounts/{id}/orders` or a replay `on_bar` hook)
+- [x] Tests: simulated fills, partials, cancellations — `tests/unit/test_demo_engine.py`, `tests/integration/test_demo_trading_api.py`
+- [x] Order state machine (CREATED→SUBMITTED→OPEN→PARTIALLY_FILLED→FILLED, +REJECTED/CANCELLED/EXPIRED/FAILED) with tests for every valid/invalid transition — `app/execution/state_machine.py`, `tests/unit/test_order_state_machine.py`
+- [x] Configurable fee model (per exchange/market/order-type/maker-taker/account/strategy) — `app/execution/fees.py` (placeholder default rate, `DECISIONS.md` ADR-016)
+- [x] Configurable slippage model (fixed/volatility-adjusted/size-adjusted/order-book-aware) — `app/execution/slippage.py`
+- [x] Spread capture at execution time (bid/ask/mid/spread/spread_pct on every `Fill`) — never assumes bid==ask
+- [x] Configurable simulated latency — `app/execution/latency.py`
+- [x] Partial fills with remainder tracking + reservation — `DECISIONS.md` ADR-018
+- [x] Live-market paper trading (CoinDCX ticker/order-book → `DemoExecutionEngine` → virtual fill → virtual portfolio) — `app/services/demo_account_service.py`
+- [x] Demo account config (initial capital, base currency, max capital, max position size, max open positions, fees, slippage, latency) — `DemoAccount` model + `/api/v1/demo/accounts` POST
+- [x] Demo wallet (available/locked/asset/cash/portfolio value, unrealized/realized P&L, fees paid, total return/%) — `DemoWalletState`, `VirtualLedger.snapshot`
+- [x] Trade journal (auto-generated per closed/reduced position) — `TradeJournalEntry`, `demo_trades` table
+- [x] Demo dashboard (Overview/Portfolio/Positions/Orders/Trade History/Settings) — `frontend/src/app/demo/`
+- [x] Manual demo order placement UI + API, cancel, close position, reset account
+- [x] Critical safety test: demo order cannot reach any CoinDCX live order endpoint — `tests/security/test_no_live_execution.py`
+- [x] Update `API_REFERENCE.md`, `DATABASE.md`, `SECURITY.md`, `CHANGELOG.md` — done this session
 
-- [ ] Define `AdvisoryOpinion` schema
-- [ ] Structured prompt design for market-context summarization
-- [ ] Async Claude API client with timeout + caching + rate limiting
-- [ ] Per-strategy `advisory_enabled` / `advisory_weight` config
-- [ ] Prompt/response audit logging (secrets/PII excluded)
-- [ ] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading
-- [ ] Update `ARCHITECTURE.md` §9.4 if implementation deviates, `CHANGELOG.md`
+## Phase 7 — Backtesting Engine ✅ DONE (this session — task-spec "Phase 5", combined with Market Replay)
+
+- [ ] Vectorized backtest mode — not implemented; only event-driven exists (adequate at this data scale; vectorized mode would be a performance optimization, not a correctness requirement, for a later phase)
+- [x] Event-driven backtest mode — `MarketReplayEngine.run_to_completion` (`app/backtesting/replay.py`) via `BacktestRunner` (`app/backtesting/runner.py`)
+- [x] No-look-ahead-bias enforcement (simulation-clock windowing) — `MarketReplayEngine.window()` is the only look-ahead-safe candle-history accessor; `tests/unit/test_replay_engine.py::TestNoLookAhead`
+- [x] Backtest job runner + result persistence — synchronous (`POST /api/v1/backtests` runs and returns the result immediately; no async job queue yet, consistent with no Celery/Arq decision made — `DECISIONS.md` open questions), persisted to `backtests`/`backtest_trades`/`backtest_equity_points`
+- [ ] Reuse Analytics report format — no separate Analytics Service exists yet (repo Phase 13); `app/backtesting/metrics.py` is the shared computation both Demo and Backtest use today
+- [x] Regression tests against known reference strategy/window — determinism tests instead (`tests/unit/test_replay_engine.py::TestDeterminism`); no reference *strategy* exists yet (repo Phase 4) to regression-test against
+- [x] Market Replay engine: play/pause/speed control (paused/1x/2x/5x/10x/50x/100x/max), persisted sessions surviving restart — `MarketReplaySession`, `/api/v1/replay/*`
+- [x] Performance metrics: total return, cumulative P&L, win/loss rate, avg win/loss, profit factor, max/avg drawdown, recovery factor, avg trade duration, expectancy, volatility, Sharpe/Sortino/Calmar — `app/backtesting/metrics.py`, unavailable metrics labeled `None` + `warnings`, never fabricated
+- [x] Reproducibility metadata (dataset/strategy/config/fee/slippage/execution-model/software version + timestamp) — `ReproducibilityMetadata`, persisted per backtest
+- [x] Update `TESTING.md`, `CHANGELOG.md` — done this session
+
+## Phase 8 — Forecasting Models ✅ DONE (this session — external task spec "Phase 7"; see `docs/model-selection.md`)
+
+- [x] Research pre-trained models (Chronos-Bolt, Chronos-2, TimesFM, Lag-Llama, TimeGPT) against the task's evaluation criteria — `docs/model-selection.md`
+- [x] Define `ForecastModel` interface (initialize/validate_input/prepare_input/forecast/estimate_uncertainty/health_check/metadata/shutdown) — `app/forecasting/interface.py`
+- [x] Decide + document model registry approach — `app/forecasting/registry.py` (lazy-singleton, swappable by model_id), `DECISIONS.md`
+- [x] Integrate a zero-shot pre-trained model (no training from scratch, per task instructions): `amazon/chronos-bolt-small` — `app/forecasting/chronos_model.py`
+- [x] Statistical baselines (naive/drift/moving-average/SES) as mandatory comparison points — `app/forecasting/baselines.py`
+- [x] Standardized `Forecast` object with prediction/interval/uncertainty/direction/confidence kept explicitly distinct — `app/forecasting/schema.py`
+- [x] Look-ahead-safe input pipeline + data-quality gate — `app/forecasting/input_pipeline.py`
+- [x] Inference caching, model health tracking — `app/forecasting/cache.py`, `health.py`
+- [x] Optional, disabled-by-default calibration (never fine-tuning) — `app/forecasting/calibration.py`
+- [x] Forecast accuracy metrics (MAE/RMSE/MAPE/sMAPE/MASE/directional accuracy/precision/recall/PI coverage) — `app/forecasting/evaluation.py`
+- [x] Trading-relevant / incremental-value test, reusing the Strategy Engine's own backtest runner — `app/forecasting/trading_evaluation.py`
+- [x] `ForecastAwareStrategy`: forecast can only downgrade a signal to HOLD, never originate/bypass one
+- [x] Forecast storage (forecasts/forecast_evaluations tables, migration 0003) — `app/forecasting/storage.py`
+- [x] API: `/api/v1/forecasting/{models,forecast,forecasts/{market},health}`
+- [x] Forecasting dashboard — `frontend/src/app/forecasting/page.tsx`
+- [x] Critical safety tests (no forbidden imports, no order placement, no credential access, no live-trading bypass) — `tests/security/test_forecasting_isolation.py`
+- [x] Leakage tests (future-candle injection, gaps, staleness, unsupported horizon all rejected) — `tests/unit/test_forecasting_lookahead.py`
+- [x] Reproducibility tests — `test_forecasting_baselines.py`, `test_forecasting_chronos_model.py`
+- [ ] Production inference wiring against a real Postgres-backed deployment — only verified against sqlite in this sandbox
+- [ ] Latency/perf validation against real Chronos-Bolt weights — could not run in this sandbox (`huggingface.co` blocked by network policy, see `docs/model-selection.md` §9); the adapter's own transformation logic is tested via a mocked pipeline instead
+- [x] Update `API_REFERENCE.md`, `DATABASE.md`, `SECURITY.md`, `TESTING.md`, `CHANGELOG.md`, `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ROADMAP.md`, `DECISIONS.md`
+
+## Phase 9 — AI Advisory Layer (Claude Integration) (blocked on Phase 10; logic largely prototyped standalone, now merged onto trunk)
+
+Note: the "AI Advisory / LLM Market Intelligence Engine" section above already implements the evidence packet, provider abstraction, prompt/schema/validation pipeline, cache/rate-limit/budget guard, trigger system, decision policy, and audit trail as a standalone module, merged onto this trunk this session (see `DECISIONS.md` ADR-031) but still with no DB-backed persistence and no auth on its API layer. This phase is still "not started" in the sense that matters for `ROADMAP.md` acceptance criteria — the trunk's real market/forecast/portfolio/risk data (which now exists) still isn't wired into `DecisionEvidence` construction automatically — but the core logic does not need to be rewritten, only integrated, once Phase 10 (Decision Pipeline) lands.
+
+- [x] Define `AdvisoryOpinion`-equivalent schema — done standalone as `LLMDecisionContext`/`LLMRawDecision`, see above
+- [x] Structured prompt design for market-context summarization — done standalone (`decision-analysis-v1`, versioned)
+- [x] Async LLM API client with timeout + caching + rate limiting — done standalone (`OpenRouterProvider` + `DecisionCache` + `RateLimiterGroup`)
+- [ ] Per-strategy `advisory_enabled` / `advisory_weight` config — only a platform-wide `LLM_ENABLED` exists today; per-strategy weighting needs the real Signal Aggregator (Phase 10)
+- [x] Prompt/response audit logging (secrets/PII excluded) — done standalone (`AuditTrail`, in-memory; `debug_log_prompts` gates raw prompt logging)
+- [x] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading — done standalone (141 tests, see above)
+- [x] Update `ARCHITECTURE.md` §9.4, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed, pipeline-integrated version
 
 ## Phase 10 — Decision Pipeline (not started)
 
@@ -253,3 +327,21 @@ Note: the "Strategy & Signal Intelligence Engine" section above already implemen
 - [ ] Exportable PDF/CSV analytics reports
 - [ ] Webhook-based third-party strategy signal ingestion
 - [ ] Multi-tenant account support beyond single-operator use
+
+## Carried-over from Phase 2/3 session (not blocking, but should not be forgotten)
+
+- [ ] Verify CoinDCX WebSocket channel/event names (`app/exchanges/coindcx/constants.py`) against live `docs.coindcx.com` the moment it's reachable — current values are best-effort (`DECISIONS.md` ADR-009); switch `OrderBookStateManager` from always-snapshot to real incremental deltas once the protocol is confirmed (ADR-013).
+- [ ] Run Alembic migration `0001` against a real PostgreSQL + TimescaleDB instance and verify hypertable/retention-policy creation (only sqlite was available in the session sandbox).
+- [ ] Upgrade frontend to Next.js 16.x + React 19 to close the remaining `npm audit` advisories (`DECISIONS.md` ADR-014) — verify App Router pages still work after the bump.
+- [ ] Complete remaining Phase 1 (Foundations) scope: docker-compose dev environment, CI pipeline, RBAC (`admin`/`trader`/`viewer`), MFA, refresh-token rotation/revocation, pre-commit hooks.
+- [ ] Wire a `/api/v1/ws` multiplexed WebSocket gateway so the frontend can subscribe to live ticks/order-book updates directly, instead of only REST-polling `/market/*` (the backend's internal CoinDCX WebSocket manager and `MarketDataService` already exist — only the frontend-facing broadcast layer is missing).
+
+## Carried-over from this session (Demo Trading / Backtesting / Replay)
+
+- [ ] `tests/integration/test_market_data_service.py::test_ticker_sampling_throttles_db_writes` and `::test_handle_orderbook_event_updates_state_manager_and_samples` were observed intermittently failing in this session's sandbox (reproduced on the unmodified Phase 4 baseline too via `git stash`, so unrelated to this session's changes) while background dev-server processes were competing for resources; the full suite ran green (339/339) consistently once those were stopped. Likely resource-contention flakiness, not a logic bug — worth a closer look if it recurs in CI.
+- [ ] Run Alembic migration `0002` against a real PostgreSQL + TimescaleDB instance (only sqlite was available in the session sandbox — upgrade/downgrade/upgrade round-trip verified there).
+- [ ] Verify CoinDCX's actual published fee schedule and replace `app/execution/fees.py::DEFAULT_PLACEHOLDER_FEE_RATE` — currently a documented 10bps/10bps placeholder, not CoinDCX's real rate (`DECISIONS.md` ADR-016).
+- [ ] Implement the full `RISK_ENGINE.md` Risk Engine (repo Phase 5) — position sizing, portfolio-wide exposure caps, drawdown circuit breaker, kill switch — and wire it in as (or alongside) the `RiskGate` `BasicDemoRiskGate` currently satisfies.
+- [ ] Implement the Strategy Engine (repo Phase 4) and wire a real `on_bar` hook into `MarketReplayEngine`/`BacktestRunner` so backtests exercise actual trading logic, not just the execution/portfolio/metrics machinery.
+- [ ] Vectorized backtest mode (performance optimization once real strategies make backtests slow enough to matter).
+- [ ] A `/api/v1/ws`-based live-paced Market Replay stream (`MarketReplayEngine.run_paced` already exists server-side; only a WebSocket gateway to drive it from the frontend without polling `advance()` is missing) — same underlying gap as the WebSocket-gateway item above.

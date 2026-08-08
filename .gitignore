@@ -1,18 +1,52 @@
-# Python
+# --- Python / backend ---
+backend/.venv/
+.venv/
+venv/
+**/__pycache__/
 __pycache__/
 *.py[cod]
+*.pyc
 *.egg-info/
-.venv/
-.mypy_cache/
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+backend/logs/
+uv.lock.bak
 
-# Node / frontend (future)
+# --- Node / frontend (also see frontend/.gitignore) ---
 node_modules/
+.next/
+out/
+frontend/.env*.local
+frontend/coverage/
+next-env.d.ts
+*.tsbuildinfo
 
-# Env files
+# --- Env / secrets — never commit real values (SECURITY.md) ---
 .env
 .env.local
+.env.*
+*.env
+!.env.example
+!*/.env.example
 
-# OS
+# --- Local dev databases ---
+*.db
+*.sqlite3
+
+# --- Docker ---
+*.pid
+
+# --- Editors / OS ---
+.vscode/
+.idea/
 .DS_Store
+*.swp
+
+# --- Misc ---
+*.log
+dist/
+build/

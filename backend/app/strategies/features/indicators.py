@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from app.domain.market import Candle
+from app.strategies.market_types import Candle
 
 NOT_READY = None
 
@@ -101,7 +101,8 @@ def macd(
     ema_fast = ema(values, fast)
     ema_slow = ema(values, slow)
     macd_line: list[float | None] = [
-        (f - s) if f is not None and s is not None else None for f, s in zip(ema_fast, ema_slow)
+        (f - s) if f is not None and s is not None else None
+        for f, s in zip(ema_fast, ema_slow, strict=False)
     ]
     # signal = EMA of macd_line, but only over the contiguous non-None tail.
     first_valid = next((i for i, v in enumerate(macd_line) if v is not None), None)
@@ -112,7 +113,8 @@ def macd(
         for offset, val in enumerate(signal_tail):
             signal_line[first_valid + offset] = val
     histogram: list[float | None] = [
-        (m - s) if m is not None and s is not None else None for m, s in zip(macd_line, signal_line)
+        (m - s) if m is not None and s is not None else None
+        for m, s in zip(macd_line, signal_line, strict=False)
     ]
     return macd_line, signal_line, histogram
 
