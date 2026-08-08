@@ -87,6 +87,19 @@ The Strategy & Signal Intelligence Engine (`backend/app/strategies/`, `backend/a
 
 This does not yet cover the future Execution Engine, Risk Engine, or exchange credential storage themselves (those don't exist yet — Phases 2, 5, 6 in `ROADMAP.md`), only that the Strategy Engine cannot reach them. When those phases are built, extend `FORBIDDEN_MODULE_PREFIXES` in `security_guard.py` as needed and keep this test suite as the standing regression guard for ADR-004.
 
+## 11b. Risk Engine Safety Boundary (Implemented)
+
+The Risk, Position Sizing & Capital Management Engine (`backend/app/risk/`, `backend/app/domain/risk.py`; see `docs/risk-engine.md`) is the second piece of ADR-004's boundary and the *first* piece of the "Risk Engine can only veto/shrink, never expand" absolute rule to exist — both enforced structurally:
+
+- **No forbidden imports.** `app/risk/security_guard.py::assert_no_forbidden_imports_in_risk_package` reuses the Strategy Engine's own static scanner (`app/strategies/security_guard.py`) against `app/risk/` — fails the build on any import of `app.exchanges`, `app.execution`, `app.repositories`, `app.db`, `sqlalchemy`, `httpx`, `requests`, `aiohttp`, `websockets`, or similar (`tests/security/test_risk_bypass.py`).
+- **No credential-shaped fields.** `RiskDecisionContext`, `RiskConfiguration`, and `RiskDecision` are checked field-by-field against the same credential-keyword blocklist pattern as the Strategy Engine's `StrategyContext` check.
+- **Never increases risk.** `RiskDecision` (`app/domain/risk.py`) refuses to construct if `approved_quantity > requested_quantity`, `approved_capital > requested_capital`, or if a `REJECTED` decision carries nonzero approved amounts — checked on *every* construction via a Pydantic model validator, not just at the one call site inside `RiskEngine.evaluate`. This is the concrete mechanism behind RISK_ENGINE.md's "Absolute Rule": no caller — LLM-suggested, strategy-suggested, or a future compromised code path — can produce an inflated approval.
+- **Hard platform ceilings cannot be bypassed by configuration.** `RiskConfiguration.__post_init__` enforces module-level ceilings (`app/risk/config.py`: max risk-per-trade %, max portfolio/single-asset exposure %, max drawdown %, min cash reserve %, max daily/weekly loss % of capital, min risk/reward floor) unconditionally on every construction, regardless of profile (`AGGRESSIVE` included) or caller.
+- **Live-safety.** `LIVE_TRADING_ENABLED = False` / `DEMO_ONLY = True` are hardcoded module constants; `RiskEngine.__init__` defensively raises if `LIVE_TRADING_ENABLED` is ever true. The engine holds no exchange credential, has no method that places an order, and only returns a `RiskDecision` for a future Execution Engine to consume — verified by `tests/security/test_risk_critical.py::test_critical_live_safety`.
+- **Capital cannot be double-spent under concurrency.** `RiskEngine.evaluate` holds one lock for the full evaluate-then-reserve sequence; `CapitalLedger.try_reserve` is all-or-nothing. Proven with real OS threads (not mocked) in `tests/unit/test_risk_capital_concurrency.py` and `tests/security/test_risk_critical.py`, including the task's exact "two concurrent ₹8,000 requests against a ₹10,000 limit" scenario.
+
+Like §11a, this does not yet cover the future Execution Engine or exchange credential storage themselves (Phases 2, 6). When those phases are built, extend `FORBIDDEN_MODULE_PREFIXES` as needed and keep both test suites as the standing regression guard.
+
 ## 12. Compliance Note
 
 This platform executes financial trades. Depending on jurisdiction and deployment scale, regulatory obligations (KYC/AML, financial services licensing, tax reporting) may apply. This is a technical security document, not legal advice — a compliance review is recommended before enabling Live trading for any user beyond the platform operator, and should be tracked as an explicit task before Phase 12 exits "pending."

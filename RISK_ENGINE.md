@@ -2,7 +2,7 @@
 
 The Risk Engine is the platform's non-negotiable safety layer. It is consulted on **every** `TradeDecision`, in **every** mode (Demo, Forward-Test, Live), with no code path allowed to bypass it. See `ARCHITECTURE.md` §10 and `DECISIONS.md` ADR-004 for how it fits the Decision Pipeline.
 
-Status: specification only — not yet implemented (Phase 5 in `ROADMAP.md`).
+Status: **implemented as a standalone module** (`backend/app/{domain/risk.py,risk}`) — position sizing, capital reservation, exposure/drawdown/daily-loss circuit breakers, emergency stop, kill switch, and full audit logging are real and tested. It is **not yet wired to a database, auth, real exchange data, or an Execution Engine** — those are `ROADMAP.md` Phases 1–3/6, which don't exist yet. See `docs/risk-engine.md` for the full implementation reference (code map, pipeline order, sizing methods, known limitations) and `DECISIONS.md` ADR-010 for why/how it was built ahead of its formal dependencies, following the same pattern as the Strategy Engine (ADR-009). This document remains the authoritative *specification*; `docs/risk-engine.md` documents the *as-built* module against it.
 
 ---
 

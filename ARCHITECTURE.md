@@ -179,6 +179,8 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 - Mandatory kill switch (manual and automatic) that halts all new order placement platform-wide.
 - Separate, independently configurable risk limits for Demo, Forward-Test, and Live modes — Live is never permitted looser limits than Forward-Test used to validate the strategy.
 
+**Implementation status:** a self-contained, DB/exchange-independent implementation of this section exists at `backend/app/{domain/risk.py,risk}` — position sizing (fixed-capital/%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted), capital reservation (atomic, race-free), exposure/single-asset/correlated-group caps, daily/weekly loss limits with tz-aware reset, drawdown circuit breaker with manual-reset recovery, all nine circuit breaker types, emergency stop, and a server-side kill switch. It does not yet have DB-backed configuration storage (in-memory `RiskConfiguration` only), auth, or a real Portfolio Service to read exposure/PnL from. Full detail: `docs/risk-engine.md`. This does not change the phase dependency ordering in `ROADMAP.md` — Phases 1–3 and 6 are still prerequisites for wiring this into a running system with real capital.
+
 ## 11. Execution Engine
 
 - Order Management System responsible for translating an approved `TradeDecision` into exchange orders via the Exchange Adapter Layer.

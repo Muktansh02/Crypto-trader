@@ -41,6 +41,8 @@ Versioned parameter sets for a strategy (so parameters can change without losing
 ### `risk_profiles`
 Per strategy + mode risk configuration (`RISK_ENGINE.md`). `id`, `strategy_id`, `mode` (`demo`/`forward_test`/`live`), `max_position_pct`, `max_asset_exposure_pct`, `max_strategy_exposure_pct`, `max_portfolio_exposure_pct`, `max_daily_loss_pct`, `max_drawdown_pct`, `default_stop_loss_pct`, `created_at`, `updated_at`.
 
+**Implementation status:** not created — this table does not exist. `backend/app/risk/config.py::RiskConfiguration` is the in-memory, versioned shape this table (plus a `risk_configuration_versions` history table and the `risk_events`/`circuit_breaker_events`/`emergency_stop_events` shapes covered by `app/risk/audit.py::RiskEventLog`) will eventually map to; see `docs/risk-engine.md` §3/§10. `RiskConfiguration` already carries `version`/`created_at`/`updated_at`/`actor`/`change_reason` on every instance, so the eventual migration is additive (persist what already exists), not a redesign.
+
 ### `orders`
 Every order the platform has submitted (simulated or real). `id`, `account_id`, `strategy_id`, `mode`, `exchange_order_id` (nullable for simulated), `client_order_id` (idempotency key), `symbol`, `side`, `order_type`, `quantity`, `price`, `status`, `submitted_at`, `filled_at`, `cancelled_at`.
 

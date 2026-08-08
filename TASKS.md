@@ -46,6 +46,30 @@ Built under a task-supplied "Phase 6" label that does not match this file's phas
 - [ ] Full (vectorized + event-driven, job-persisted) Backtesting Engine (needs Phase 7 proper)
 - [ ] Market Regime Visualization / Strategy Comparison / Signal Explorer frontend (needs Phase 14)
 
+## Risk, Position Sizing & Capital Management Engine (standalone module — see `docs/risk-engine.md`)
+
+Built under a task-supplied "Phase 9" label that does not match this file's phase numbering (this repo's Phase 5 is "Risk Engine"; see note on Phase 5 below and `DECISIONS.md` ADR-010). Tracked here separately since it doesn't cleanly satisfy Phase 5's acceptance criteria as written (no DB, no auth, no real Portfolio Service).
+
+- [x] Versioned, validated `RiskConfiguration` with hard platform ceilings (no profile, including AGGRESSIVE, can exceed them) + `conservative`/`balanced`/`aggressive`/`default_safe` profiles
+- [x] `RiskDecisionContext` built on the *existing* Strategy Engine `Signal`/`PositionState` models (no duplication)
+- [x] Modular position-sizing engine: fixed-capital, fixed-%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted — safest candidate always wins
+- [x] Thread-safe, atomic capital reservation ledger (`CapitalLedger.try_reserve`) — proven race-free with real threads
+- [x] Full ordered risk pipeline (`RiskEngine.evaluate`): data quality gate, spot-only short protection, exposure/single-asset/correlated-group caps, position-count limits, liquidity/spread/slippage/volatility checks, circuit breakers, loss-streak/strategy-health gate, regime- and evidence-based multipliers, stop-loss/take-profit/risk-reward validation, order-frequency/cooldown/duplicate-signal protection, atomic sizing + reservation
+- [x] Daily/weekly loss limits with timezone-aware reset boundary; account-level drawdown circuit breaker with manual-reset recovery policy
+- [x] All nine circuit breaker types (`DAILY_LOSS`, `MAX_DRAWDOWN`, `RAPID_LOSS`, `ABNORMAL_VOLATILITY`, `ABNORMAL_SPREAD`, `MARKET_DATA_FAILURE`, `EXECUTION_FAILURE`, `REPEATED_STRATEGY_LOSS`, `SYSTEM_HEALTH`); emergency stop; server-side kill switch (env-forceable, default off)
+- [x] In-memory, append-only, bounded `RiskEventLog` (decisions, breaker trips, emergency-stop toggles, config version changes) — Rejected Trade Explorer / Risk Rule Inspector data source
+- [x] Static import-boundary safety guard (reuses the Strategy Engine's scanner) + credential-field blocklist + structural "never increases risk" guarantee on `RiskDecision`
+- [x] Unauthenticated in-process API layer (config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, equity/exit bookkeeping hooks, audit-log endpoints)
+- [x] Backtest integration: every BUY/SELL signal from the existing Strategy Engine backtest runner can be risk-gated end to end
+- [x] 124 new tests (unit/integration/security), incl. real-thread concurrency tests and the CRITICAL tests named in the task spec (capital safety, drawdown, daily loss, stop-loss-required, live-safety); `ruff`/`black`/`isort`/`mypy --strict` clean — 246 tests total across both standalone engines
+- [ ] DB-backed `RiskConfiguration`/audit-log persistence (needs Phase 1)
+- [ ] Auth on the API layer (needs Phase 1)
+- [ ] Real Portfolio Service for exposure/PnL instead of the risk-owned `RiskEngineState` bookkeeping stand-in (needs Phase 13)
+- [ ] Wiring to the real Execution Engine so approved decisions actually become orders (needs Phase 6)
+- [ ] Real order-book/liquidity/correlation data feed (needs Phases 2–3)
+- [ ] Risk Dashboard / Risk Rule Inspector / Rejected Trade Explorer frontend (needs Phase 14)
+- [ ] Continuously-monitored trailing-stop updater tied to live price ticks (needs Phases 6/11)
+
 ## Phase 1 — Foundations (not started)
 
 - [ ] Scaffold `backend/` and `frontend/` folder structure per `CLAUDE.md` §6
@@ -104,20 +128,22 @@ Note: the "Strategy & Signal Intelligence Engine" section above already implemen
 - [x] Tests against known fixture windows — done standalone (122 tests)
 - [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version
 
-## Phase 5 — Risk Engine (not started)
+## Phase 5 — Risk Engine (blocked on Phases 1, 6, 13; logic largely prototyped standalone)
 
-- [ ] Position sizing: fixed-fractional
-- [ ] Position sizing: volatility-adjusted
-- [ ] Exposure caps: per-asset, per-strategy, portfolio-level
-- [ ] Max daily loss / drawdown circuit breaker + auto-flatten
-- [ ] Stop-loss / take-profit enforcement
-- [ ] Trailing-stop management
-- [ ] Manual kill switch
-- [ ] Automatic kill switch triggers
-- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live)
-- [ ] Unit tests per risk rule
-- [ ] Integration test: kill switch blocks all order placement
-- [ ] Update `RISK_ENGINE.md`, `CHANGELOG.md`
+Note: the "Risk, Position Sizing & Capital Management Engine" section above already implements position sizing, exposure caps, circuit breakers, kill switch, and per-decision risk limits as a standalone module with in-memory config. This phase is still "not started" in the sense that matters for `ROADMAP.md` acceptance criteria — DB-backed config, auth, real Portfolio Service, and Execution Engine wiring — but the core logic does not need to be rewritten, only integrated, when Phases 1/6/13 land.
+
+- [x] Position sizing: fixed-fractional (fixed-capital/fixed-% methods) — done standalone, see above
+- [x] Position sizing: volatility-adjusted (plus ATR-based, confidence-adjusted, liquidity-adjusted — exceeds the 2 required) — done standalone, see above
+- [x] Exposure caps: per-asset, per-strategy, portfolio-level (plus correlated-group) — done standalone, see above
+- [x] Max daily loss / drawdown circuit breaker — done standalone, see above; **auto-flatten not implemented** (needs Execution Engine, Phase 6, to actually close positions — the breaker halts *new* entries today)
+- [x] Stop-loss / take-profit enforcement (validation at decision time) — done standalone, see above
+- [ ] Trailing-stop management (continuous monitoring tied to live price ticks — needs Phases 6/11)
+- [x] Manual kill switch — done standalone, see above
+- [x] Automatic kill switch triggers (drawdown/daily-loss circuit breakers feed into the same reject path) — done standalone; exchange-connectivity-loss/reconciliation-drift triggers need Phase 2/13
+- [ ] Per-mode risk limit configuration (Demo/Forward-Test/Live) — profiles exist (CONSERVATIVE/BALANCED/AGGRESSIVE) but not yet mode-scoped; needs Phase 1 config storage
+- [x] Unit tests per risk rule — done standalone (123 tests), see above
+- [x] Integration test: kill switch blocks all order placement — done standalone against the Risk Engine gate (`tests/integration/test_risk_pipeline.py`); needs re-verification against the real Execution Engine once Phase 6 exists
+- [x] Update `RISK_ENGINE.md`, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed version
 
 ## Phase 6 — Execution Engine & Demo Trading (not started)
 

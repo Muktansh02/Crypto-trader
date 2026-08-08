@@ -4,6 +4,25 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Added — 2026-08-08
+- **Risk, Position Sizing & Capital Management Engine** (`backend/app/{domain/risk.py,risk,api/v1/risk_router.py}`), a standalone, DB/exchange-independent module built on top of the existing Strategy & Signal Intelligence Engine's `Signal`/`PositionState` models:
+  - `app/domain/risk.py`: `RiskDecision` (structurally cannot approve more than requested), `RiskStatus`/`TriggeredRule`/`CircuitBreakerType`, `CircuitBreakerState`/`Event`, `EmergencyStopEvent`, `RiskConfigChangeEvent`, `CapitalSnapshot`, `ExposureSnapshot`.
+  - `app/risk/config.py`: versioned, validated `RiskConfiguration` with hard platform ceilings that bound every profile including AGGRESSIVE; `conservative`/`balanced`/`aggressive`/`default_safe` factories; `LIVE_TRADING_ENABLED=False`/`DEMO_ONLY=True` constants.
+  - `app/risk/context.py`: `RiskDecisionContext` — the Decision Context input, reusing existing Strategy Engine models rather than duplicating them.
+  - `app/risk/position_sizing.py`: fixed-capital/%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted sizing methods; `select_position_size` always picks the safest (minimum) valid candidate.
+  - `app/risk/state.py`: thread-safe `CapitalLedger` (atomic, race-free reservation), tz-aware daily/weekly `LossLimitTracker`, `DrawdownTracker` (manual-reset recovery), `OrderFrequencyTracker`, `CooldownTracker`, `LossStreakTracker`, `CircuitBreakerRegistry` (all 9 breaker types), `EmergencyStopController`, `KillSwitch` (env-forceable, default off), `PositionTracker`.
+  - `app/risk/rules.py`: pure gate checks — data quality/staleness, spot-only short protection, stop-loss/take-profit/risk-reward validation, spread/slippage/volatility/liquidity, evidence- and regime-based risk multipliers (never unlimited from high confidence).
+  - `app/risk/pipeline.py`: `RiskEngine.evaluate()` — the full ordered, non-bypassable gate, atomic under one lock so concurrent evaluations cannot double-spend capital; administrative controls (config revision, emergency stop, kill switch, drawdown reset) and Execution Engine bookkeeping hooks (`update_equity`, `record_exit`).
+  - `app/risk/audit.py`: in-memory, bounded, append-only `RiskEventLog`.
+  - `app/risk/security_guard.py`: import-boundary reuse + credential-field blocklist backing the CRITICAL SECURITY TESTS.
+  - `app/api/v1/risk_router.py` + `risk_schemas.py`: unauthenticated, in-process FastAPI endpoints for config/profile, evaluate, exposure, circuit breakers, emergency stop, kill switch, and audit-log/rejected-trade endpoints; wired into `app/main.py` alongside the existing Strategy Engine router.
+  - `backend/tests/`: 124 new tests (unit/integration/security) — every `RiskConfiguration` validation branch and hard ceiling, every sizing method, every state tracker, every pipeline rule/branch, real-thread concurrency tests proving atomic capital reservation, the API layer, backtest integration with the existing Strategy Engine, and the CRITICAL tests named explicitly in the task spec (capital safety incl. concurrency, drawdown, daily loss, stop-loss-required, live-safety). **246 tests total** across both standalone engines; `ruff`, `black`, `isort`, `mypy --strict` all clean.
+  - New doc: `docs/risk-engine.md` — architecture, design rationale, and known limitations.
+- Documentation updates reflecting the above: `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md` §10, `RISK_ENGINE.md`, `DATABASE.md` §3, `API_REFERENCE.md` §6, `TESTING.md` §5/§8, `SECURITY.md` §11b, `TASKS.md`, `ROADMAP.md` Phase 5, `DECISIONS.md` (ADR-010).
+
+### Notes — 2026-08-08
+- This module was built under a task-supplied label of "Phase 9," which does **not** match this repository's own `ROADMAP.md`/`TASKS.md` phase numbering (Phase 5 = Risk Engine there; Phase 9 = AI Advisory Layer). See `docs/risk-engine.md` §0 and `DECISIONS.md` ADR-010 for the full accounting. It does **not** satisfy `ROADMAP.md` Phases 1–3, 6, 8, 9 (the real AI Advisory Layer), 10–13 — those remain fully pending. No database, authentication, real Portfolio Service, or Execution Engine wiring was added. Live trading remains categorically disabled (`LIVE_TRADING_ENABLED=False`, `DEMO_ONLY=True`).
+
 ### Added — 2026-08-07 (2)
 - **Strategy & Signal Intelligence Engine** (`backend/app/{domain,strategies,api}`), a standalone, DB/exchange-independent module:
   - `app/domain/`: `Candle`/`Timeframe`/`MarketDataWindow` (look-ahead-safe by construction), `Signal`/`SignalAction`/`SignalStrength`/`MarketRegime`, read-only `PositionState`.

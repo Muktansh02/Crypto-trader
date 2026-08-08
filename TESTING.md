@@ -50,19 +50,19 @@ Status: **no test suite exists yet** — there is no application code to test. T
 
 ## 5. Running Tests
 
-**Strategy & Signal Intelligence Engine (implemented today, see `docs/strategy-engine.md`):**
+**Strategy & Signal Intelligence Engine + Risk, Position Sizing & Capital Management Engine (implemented today, see `docs/strategy-engine.md` and `docs/risk-engine.md`):**
 ```
 cd backend
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-pytest -q                  # 122 tests: tests/unit, tests/integration, tests/security — no infra required
+pytest -q                  # 246 tests: tests/unit, tests/integration, tests/security — no infra required
 ruff check app tests       # lint
 black --check app tests    # format check
 isort --check-only app tests
 mypy app                   # strict type check (app/ only; tests/ excluded per pyproject.toml)
 ```
-This module has no DB/exchange dependency, so every test above runs with no external services.
+Neither module has a DB/exchange dependency, so every test above runs with no external services. Risk Engine concurrency tests (`tests/unit/test_risk_capital_concurrency.py`) use real `threading.Thread`s against a shared `RiskEngine` — still no external infra, just real OS threads.
 
 **Everything else (Target — Phase 1):** exact commands will be finalized with the Phase 1 tooling setup, expected shape:
 ```
@@ -84,4 +84,8 @@ Per project-wide standards, UI or frontend changes (Phase 14 onward) must be man
 
 ## 8. Status
 
-The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials. `ruff`, `black`, and `mypy --strict` are all clean over `app/`. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside this module since no other application code exists yet.
+The Strategy & Signal Intelligence Engine (`backend/`, see `docs/strategy-engine.md`) has a real suite: 122 tests (unit/integration/security), including automated look-ahead/leakage detection, warm-up handling, determinism/reproducibility, timeframe-alignment, and the CRITICAL SAFETY TEST proving strategies cannot reach execution/persistence/credentials.
+
+The Risk, Position Sizing & Capital Management Engine (`backend/app/risk/`, see `docs/risk-engine.md`) adds 124 more tests (unit/integration/security), for **246 tests total**: every `RiskConfiguration` validation branch and hard ceiling, every position-sizing method, every state tracker, every pipeline rule/branch (data quality, exposure caps, circuit breakers, loss-streak pause, regime/evidence multipliers, stop/TP/RR validation, order-frequency/cooldown protection), real-thread concurrency tests proving the capital ledger cannot be double-spent, the API layer, backtest integration with the existing Strategy Engine, and the CRITICAL tests named explicitly in its task spec (capital safety incl. concurrency, drawdown, daily loss, stop-loss-required, live-safety) plus the import-boundary/credential-field/never-increases-risk security tests.
+
+`ruff`, `black`, `isort`, and `mypy --strict` are all clean over `app/`. No CI wiring exists yet (no GitHub Actions workflow — that's Phase 1), and no tests exist for anything outside these two modules since no other application code exists yet.

@@ -89,6 +89,7 @@ Phase 0 is complete. All others are pending and unstarted.
 - **Dependencies:** Phase 4 (needs `StrategySignal`/decision shape), Phase 1 (config/DB).
 - **Acceptance Criteria:** Unit tests demonstrate every risk rule vetoing or downsizing a trade in isolation; an integration test proves the kill switch blocks all new orders platform-wide within one polling cycle.
 - **Estimated Effort:** 2–3 weeks.
+- **Implementation note:** the core logic (capital reservation, position sizing — fixed-capital/%, risk-per-trade, ATR-based, volatility-/confidence-/liquidity-adjusted —, exposure/single-asset/correlated-group caps, daily/weekly loss limits, drawdown circuit breaker, all nine circuit breaker types, emergency stop, kill switch, versioned `RiskConfiguration`, full audit logging) was prototyped standalone ahead of this phase's real dependencies — see `docs/risk-engine.md` and `TASKS.md`. This phase is not complete until it is integrated with DB-backed configuration (Phase 1), a real Portfolio Service for exposure/PnL (Phase 13), and the Execution Engine (Phase 6); the acceptance criteria above are unchanged. The integration test proving the kill switch blocks all new orders exists today against the standalone engine (`tests/integration/test_risk_pipeline.py::test_kill_switch_blocks_new_entries_but_not_exits`); it will need re-running against the real Execution Engine once Phase 6 exists.
 
 ---
 
