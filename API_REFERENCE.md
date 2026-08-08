@@ -110,6 +110,19 @@ Note: forecasting cannot originate a trade by itself. Its only path to influenci
 | POST | `/api/v1/risk/equity` | Mark-to-market equity update (drives drawdown breaker) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
 | POST | `/api/v1/risk/exits` | Record a closed position (releases capital/exposure, updates loss trackers) | trader | **Implemented** (in-memory, no auth; bookkeeping hook for the future Execution Engine) |
 
+## 6a. AI Advisory / LLM Market Intelligence (Partially Implemented — see note)
+
+**Status note:** implemented today in `backend/app/api/v1/ai_router.py`, but **unauthenticated and without persistence** — a fully-formed `DecisionEvidence` packet is supplied in the request body per call (there is no automated market-data/forecast/portfolio/risk ingestion yet to assemble one; the trunk's real Strategy/Forecasting/Risk data isn't wired into evidence construction), the `AuditTrail`/`DecisionCache`/`BudgetGuard` are in-process/in-memory only, and Min Role below is aspirational (not enforced) until Phase 1's JWT auth is applied to this router. Uses `MockLLMProvider` (no network call, no cost) unless `LLM_OPENROUTER_API_KEY` is configured. See `docs/llm-architecture.md` §14 for exact request/response shapes.
+
+| Method | Path | Description | Min Role | Status |
+|---|---|---|---|---|
+| POST | `/api/v1/ai/analyze` | Run one LLM analysis (`REALTIME_LIGHT`/`TRADE_SETUP`/`PERIODIC_DEEP`) over a supplied evidence packet, returning a validated `LLMDecisionContext` | trader | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/decisions` | List recent decisions from the in-process audit trail (filter by `market`, `limit`) | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/decisions/{id}` | Decision-inspector detail for one prior decision | viewer | **Implemented** (in-memory, no auth) |
+| GET | `/api/v1/ai/budget` | Current daily/monthly LLM spend vs. configured budget, cache hit/miss stats (no secrets) | viewer | **Implemented** (in-memory, no auth) |
+
+Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the Risk Engine (§6 above) before anything could reach execution — though as of this merge, that pass-through is not yet automated end-to-end either; see `DECISIONS.md` ADR-030/ADR-031 and `PROJECT_CONTEXT.md`.
+
 ## 7. Orders & Execution — generic/Live (Planned — Phase 6, extended Phase 12)
 
 | Method | Path | Description | Min Role |

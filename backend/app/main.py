@@ -6,10 +6,12 @@ app/exchanges/base.py for the architectural boundary, and
 app/core/config.py::Settings.live_trading_enabled for the hard-clamped flag.
 
 Also mounts the Risk, Position Sizing & Capital Management Engine's
-in-process API (app/api/v1/risk_router.py). That router still backs itself
-with a single process-lifetime `RiskEngine` instance rather than
-`app.state`/DB-backed config — see docs/risk-engine.md Sec 13 for the
-documented limitation to close out in a later phase.
+in-process API (app/api/v1/risk_router.py) and the AI Advisory / LLM
+Market Intelligence API (app/api/v1/ai_router.py). Both still back
+themselves with a single process-lifetime instance rather than
+`app.state`/DB-backed config — see docs/risk-engine.md Sec 13 and
+docs/llm-architecture.md for the documented limitations to close out in a
+later phase.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1.ai_router import router as ai_v1_router
 from app.api.v1.risk_router import router as risk_v1_router
 from app.api.v1.router import api_router
 from app.core.config import get_settings
@@ -108,10 +111,11 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(api_router, prefix=settings.api_v1_prefix)
-    # risk_v1_router carries its own explicit "/api/v1/risk" prefix already,
-    # so it is mounted directly on `app` rather than nested under api_router
-    # (which would double the "/api/v1" segment).
+    # risk_v1_router/ai_v1_router each carry their own explicit "/api/v1/..."
+    # prefix already, so they are mounted directly on `app` rather than
+    # nested under api_router (which would double the "/api/v1" segment).
     app.include_router(risk_v1_router)
+    app.include_router(ai_v1_router)
 
     @app.exception_handler(ExchangeError)
     async def exchange_error_handler(_request: Request, exc: ExchangeError) -> JSONResponse:

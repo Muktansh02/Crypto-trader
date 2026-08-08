@@ -61,6 +61,8 @@ Persisted forecasting-model outputs for audit/backtesting reproducibility. `id`,
 ### `advisory_opinions`
 Persisted Claude advisory responses (`ARCHITECTURE.md` §9.4). `id`, `strategy_id`, `symbol`, `prompt_hash`, `prompt_text`, `response_stance`, `response_confidence`, `response_rationale`, `model_version`, `requested_at`, `latency_ms`.
 
+**Implementation status:** an in-memory shape of this table already exists and is exercised end-to-end (no DB) — `backend/app/ai_advisory/decision.py::LLMDecisionContext` (the audited envelope) and `backend/app/ai_advisory/audit.py::AuditTrail` (an append-only in-memory store enforcing the same "no update/delete" rule this table will need at the DB-permission level). Fields map closely but not 1:1 — `LLMDecisionContext` additionally carries `evidence_id`/`evidence_version`/`prompt_version`/`config_version` (task requirement "PROMPT VERSIONING"), `status` (`VALID`/`REJECTED_*`/`PROVIDER_ERROR`/`BUDGET_EXCEEDED`/`RATE_LIMITED`/`FALLBACK_NO_LLM`), and cost/token-estimate fields (`input_tokens`/`output_tokens`/`estimated_cost_usd`). A future `decision_outcomes` table (not yet designed here) would persist `backend/app/ai_advisory/audit.py::DecisionOutcome` — see `docs/llm-architecture.md` §13. The trunk already has Alembic migrations (`0001`-`0003`) for its other tables; reconcile this `advisory_opinions` schema with the as-built `LLMDecisionContext` shape when a migration for it is actually added, rather than treating either as authoritative in isolation.
+
 ### `notifications`
 Alert delivery log. `id`, `user_id`, `channel` (`email`/`webhook`/`push`), `event_type`, `payload` (`jsonb`), `status`, `created_at`, `delivered_at`.
 

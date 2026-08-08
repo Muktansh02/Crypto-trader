@@ -2,7 +2,7 @@
 
 An enterprise-grade platform for AI-assisted algorithmic cryptocurrency trading — combining technical indicators, pre-trained forecasting models, deterministic strategies, a mandatory risk engine, and optional Claude-based advisory analysis into a single auditable decision pipeline.
 
-> **Project status: CoinDCX exchange integration & real-time market-data infrastructure implemented (read-only).** No order placement, strategy, risk, or execution logic exists yet — `LIVE_TRADING_ENABLED` is hard-clamped off in code. See `PROJECT_CONTEXT.md` for the live status snapshot.
+> **Project status: nine previously-fragmented phase branches consolidated onto one trunk (`DECISIONS.md` ADR-020/ADR-030/ADR-031).** Implemented and running as one app: CoinDCX exchange integration (read-only market data + credential vault), JWT auth, Demo Trading Engine + Market Replay + Backtesting, the Strategy & Signal Intelligence Engine, a pre-trained Forecasting layer, a Risk Engine, and an AI Advisory / LLM Market Intelligence Engine. **None of these are wired together into one automated flow yet** — that's the Decision Pipeline (`ROADMAP.md` Phase 10), still pending, along with RBAC/refresh-rotation auth and a real Portfolio Service. `LIVE_TRADING_ENABLED` is hard-clamped off in code at multiple layers. See `PROJECT_CONTEXT.md` for the live status snapshot.
 
 ---
 
@@ -43,6 +43,11 @@ Core capabilities (planned, see `ROADMAP.md` for delivery order):
 | `SECURITY.md` | Security controls and threat model |
 | `CONTRIBUTING.md` | Contribution process and definition of done |
 | `CHANGELOG.md` | Chronological record of changes |
+| `docs/strategy-engine.md` | Strategy & Signal Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/risk-engine.md` | Risk Engine (as-built) — architecture, design rationale, known limitations |
+| `docs/model-selection.md` | Forecasting model research and selection rationale |
+| `docs/llm-architecture.md` | AI Advisory / LLM Market Intelligence Engine — architecture, design rationale, known limitations |
+| `docs/llm-model-selection.md` | LLM provider/model research and selection rationale |
 
 ## Tech Stack (Planned)
 
@@ -57,7 +62,7 @@ Full rationale for each choice is recorded in `DECISIONS.md`.
 
 ## Getting Started
 
-No `docker-compose` yet (remaining Phase 1 scope) — run the backend and frontend directly:
+`docker-compose.yml`/`docker-compose.prod.yml` exist (config-validated, not build-verified — no Docker daemon in this sandbox); the fastest way to run it locally today is directly:
 
 ```bash
 # Backend

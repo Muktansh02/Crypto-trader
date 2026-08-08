@@ -149,6 +149,7 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 - **Dependencies:** Phase 3 (market context to summarize), Phase 4 (slot in the pipeline).
 - **Acceptance Criteria:** Disabling the Advisory Layer entirely leaves the pipeline fully functional; a simulated Claude API outage/timeout does not delay or block trade decisions beyond a configured advisory timeout.
 - **Estimated Effort:** 2 weeks.
+- **Implementation note:** the core logic (evidence packet, provider abstraction, versioned/injection-defended prompts, strict-schema decision validation, cache/rate-limit/budget guard, trigger system, decision policy, audit trail, post-trade analysis) was prototyped standalone and merged onto the trunk (`DECISIONS.md` ADR-031) — see `docs/llm-architecture.md` and `TASKS.md`. Market Data (Phase 3) and Risk Engine (Phase 5) now exist on the trunk too, but `DecisionEvidence` still isn't auto-assembled from their real output — a caller must hand-supply it. This phase is not complete until that wiring exists, along with a real Portfolio Service (Phase 13) and the real multi-source Signal Aggregator (Phase 10); the acceptance criteria above are unchanged.
 
 ---
 

@@ -4,6 +4,27 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Added — 2026-08-08 (AI Advisory branch merged onto trunk; external task label "Phase 8")
+- **AI Advisory / LLM Market Intelligence Engine** (`backend/app/ai_advisory`, `backend/app/api/v1/ai_router.py`), merged onto the consolidated trunk from its own independent branch (see `DECISIONS.md` ADR-031) — a standalone, DB/exchange-independent module:
+  - `app/ai_advisory/evidence.py` + `evidence_builder.py`: standardized `DecisionEvidence` packet with per-item freshness/staleness tracking and a construction-time no-look-ahead guard; reuses real Strategy Engine `Signal`/`MarketRegime` output unmodified, with explicitly documented conservative placeholders for the trunk's real Forecast/Portfolio/Risk output (not yet auto-wired in).
+  - `app/ai_advisory/providers/`: `LLMProvider` protocol, `OpenRouterProvider` (isolated, key-safe OpenAI-compatible structured-output adapter), offline `MockLLMProvider` (default when no API key configured — used by the in-process API and the entire test suite, zero network/cost), optional `FallbackProvider`.
+  - `app/ai_advisory/config.py`: configurable `FAST_MODEL`/`DEEP_MODEL` routing by `AnalysisMode`, budget/rate-limit/trigger thresholds, all env-driven (`LLM_*`) — no model name hardcoded outside config.
+  - `app/ai_advisory/prompts.py` + `schema.py`: versioned prompts (`decision-analysis-v1`, `post-trade-analysis-v1`) with system/evidence/task/schema separation and explicit prompt-injection defense; strict JSON Schema for structured output.
+  - `app/ai_advisory/decision.py` + `validator.py`: `LLMRawDecision`/`LLMDecisionContext` with `extra="forbid"` schema validation, NaN/Infinity rejection, and numeric-sanity checks (zone bounds within 50% of current price, directionally correct stop/target relative to action) — hallucination defense via `UNKNOWN` over invention.
+  - `app/ai_advisory/cache.py`, `rate_limit.py`, `budget.py`, `cost.py`: fingerprint/TTL decision cache, per-minute/hour/concurrency rate limiting, daily/monthly/per-request budget guard, token/cost estimation — a rejected pre-check never itself counts as spend.
+  - `app/ai_advisory/triggers.py`: event-driven `TriggerEvaluator` across 4 analysis modes (`REALTIME_LIGHT`/`TRADE_SETUP`/`PERIODIC_DEEP`/`POST_TRADE`) — proven not to call the LLM on every tick.
+  - `app/ai_advisory/agreement.py` + `policy.py`: neutral `EvidenceAgreementScore`/`DecisionQuality` scoring; `DefaultDecisionPolicy` implementing the Strategy+Forecast+LLM combination rules (an LLM-only opinion is never sufficient, per ADR-004).
+  - `app/ai_advisory/audit.py` + `post_trade.py`: append-only `AuditTrail`, `DecisionOutcome` research tracking, non-mutating post-trade analysis.
+  - `app/ai_advisory/security_guard.py`: import-boundary + credential-shaped-field checks backing new CRITICAL SECURITY TESTS.
+  - `app/api/v1/ai_router.py`: unauthenticated, in-process FastAPI endpoints (`/api/v1/ai/analyze`, `/decisions`, `/decisions/{id}`, `/budget`); mounted directly on `app` in `app/main.py` (own explicit `/api/v1/ai` prefix) alongside the existing `api_router`.
+  - `backend/tests/`: 141 tests (unit/security/prompt-injection/integration) covering evidence/schema/validator correctness, cache/rate-limit/budget behavior, trigger gating, decision-policy worked examples, provider failure modes with retry-then-fallback, adversarial prompt-injection scenarios, and an integration test wiring a real Strategy Engine signal through to a decision.
+  - New docs: `docs/llm-architecture.md` — architecture, design rationale, known limitations; `docs/llm-model-selection.md` — provider/model research and selection rationale.
+  - Backend dependencies: no new packages needed — `pydantic-settings`/`httpx` were already in the trunk's dependency list.
+- Documentation updates reflecting the above: `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md` §9.4, `API_REFERENCE.md` §6a, `TESTING.md`, `SECURITY.md`, `TASKS.md`, `ROADMAP.md` Phase 9, `DECISIONS.md` (ADR-031).
+
+### Notes — 2026-08-08 (2)
+- This module was built under a task-supplied label of "Phase 8," which does **not** match this repository's own `ROADMAP.md`/`TASKS.md` phase numbering (Phase 9 = AI Advisory Layer there; Phase 8 = Forecasting Models). See `docs/llm-architecture.md` §0 and `DECISIONS.md` ADR-031 for the full accounting. `DecisionEvidence` still needs a caller to hand-supply forecast/portfolio/risk data — it is not yet auto-assembled from the trunk's real Forecasting/Risk Engine output; that wiring is Decision Pipeline (repo Phase 10) scope. No database, authentication, or frontend wiring was added.
+
 ### Added — 2026-08-08 (Risk Engine branch merged onto trunk; external task label "Phase 9")
 - **Risk, Position Sizing & Capital Management Engine** (`backend/app/{domain/risk.py,risk,api/v1/risk_router.py}`), merged onto the consolidated trunk from its own independent branch (see `DECISIONS.md` ADR-030) — a standalone, DB/exchange-independent module built on top of the existing Strategy & Signal Intelligence Engine's `Signal`/`PositionState` models:
   - `app/domain/risk.py`: `RiskDecision` (structurally cannot approve more than requested), `RiskStatus`/`TriggeredRule`/`CircuitBreakerType`, `CircuitBreakerState`/`Event`, `EmergencyStopEvent`, `RiskConfigChangeEvent`, `CapitalSnapshot`, `ExposureSnapshot`.
