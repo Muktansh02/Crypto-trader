@@ -187,6 +187,14 @@ def test_no_live_order_placement_endpoints_exist(client):
         # tests/security/test_forward_testing_demo_only.py for the
         # engine-level proof.
         "/api/v1/forward-testing/",
+        # Research Lab (repo Phase 12 — Quantitative Research & Evaluation
+        # Laboratory): experiments/compare only run historical backtests
+        # through the same simulated DemoExecutionEngine as /api/v1/backtests
+        # above, reading candles already stored in the DB — no exchange
+        # client, no credential access, no live order path — see
+        # tests/security/test_research_isolation.py for the package-level
+        # proof.
+        "/api/v1/research/",
     )
 
     for path, methods in paths.items():

@@ -32,6 +32,7 @@ from app.domain.errors import ExchangeError
 from app.exchanges.base import ExchangeReadOnlyClient
 from app.exchanges.coindcx.provider import CoinDCXProvider
 from app.forecasting.service import ForecastingService
+from app.research.runner import ResearchService
 from app.services.account_sync_service import AccountSyncService
 from app.services.backtest_service import BacktestService
 from app.services.credential_vault import CredentialVault
@@ -103,6 +104,15 @@ async def lifespan(app: FastAPI):
     from app.forward_testing.recovery import recover_sessions
 
     await recover_sessions(app)
+
+    # Phase 12 — Research Lab (Quantitative Research & Evaluation
+    # Laboratory). Pure orchestration over the modules above
+    # (Strategy/Forecasting/AI Advisory/Risk/Backtesting/Forward
+    # Testing/Readiness); holds no state of its own beyond what
+    # `app/research/runner.py::ResearchService` documents. It never places
+    # orders or touches the exchange client — see
+    # tests/security/test_research_isolation.py.
+    app.state.research_service = ResearchService()
 
     logger.info("app_startup", live_trading_enabled=settings.live_trading_enabled)
     try:

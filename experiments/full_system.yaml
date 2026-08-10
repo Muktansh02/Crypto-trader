@@ -1,0 +1,89 @@
+# The full ablation ladder, A through F — task spec §"Ablation Studies".
+# Runs baseline, strategy-only, strategy+forecast, strategy+LLM,
+# strategy+forecast+LLM, and the full risk-controlled system, all over the
+# identical historical window, plus walk-forward, sensitivity, and Monte
+# Carlo analysis. This is the config `docs/research-lab.md` uses as its
+# worked example — expect this to be the slowest of the four example
+# configs (six backtests instead of two-to-three, plus a parameter sweep
+# and walk-forward windows).
+
+experiment_id: "exp-full-system-v1"
+name: "Full system ablation (A-F)"
+description: >
+  Every ablation variant over the same historical window and dataset:
+  does the forecasting model add value? Does the LLM add value? Does the
+  combination add value? Does the Risk Engine improve risk-adjusted
+  returns? Do not assume the answer is yes (task spec §"Why This Matters").
+tags: ["baseline", "forecast", "llm", "risk", "walk-forward", "research"]
+
+market_universe: ["BTC-USDT"]
+timeframe: "1h"
+exchange: "coindcx"
+base_currency: "USDT"
+
+start: "2025-01-01T00:00:00Z"
+end: "2025-06-01T00:00:00Z"
+
+strategy:
+  strategy_id: "trend-following"
+  parameters: {}
+
+forecast:
+  model_id: "baseline-drift"
+  horizon_steps: 1
+  require_direction_agreement: true
+
+llm:
+  mode: "REALTIME_LIGHT"
+  prompt_version: "decision-analysis-v1"
+  use_real_provider: false
+  decision_cache_bucket_seconds: 3600
+
+risk:
+  profile: "balanced"
+  max_position_size_pct: 20
+  max_open_positions: 5
+  max_capital_deployed_pct: 80
+
+fees:
+  maker_bps: 10
+  taker_bps: 10
+
+slippage:
+  model: "fixed_pct"
+  slippage_pct: 0.0005
+
+execution_model_version: "v1-orderbook-or-synthetic-candle-liquidity"
+
+initial_capital: 100000
+random_seed: 42
+
+variants:
+  - "A_BASELINE"
+  - "B_STRATEGY"
+  - "C_STRATEGY_FORECAST"
+  - "D_STRATEGY_LLM"
+  - "E_STRATEGY_FORECAST_LLM"
+  - "F_FULL_RISK_CONTROLLED"
+baseline_kinds: ["BUY_AND_HOLD", "NO_TRADE", "NAIVE_MOMENTUM", "SMA_CROSSOVER", "NAIVE_FORECAST"]
+
+walk_forward:
+  enabled: true
+  window_type: "expanding"
+  train_period_days: 60
+  test_period_days: 30
+  step_days: 30
+
+sensitivity:
+  enabled: true
+  parameter: "ema_fast_period"
+  values: [6, 9, 12, 15, 18, 24]
+
+monte_carlo:
+  enabled: true
+  num_simulations: 1000
+
+minimum_sample:
+  min_trades: 20
+  min_evaluation_days: 30
+  min_regimes_observed: 1

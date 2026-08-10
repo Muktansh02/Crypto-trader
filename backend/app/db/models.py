@@ -956,3 +956,224 @@ class ReadinessEvidence(Base):
     __table_args__ = (
         Index("ix_readiness_evidence_subject", "subject_type", "subject_id", "gate_id"),
     )
+
+
+# --- Phase 11 — Quantitative Research & Evaluation Laboratory --------------
+#
+# See `app/research/` and `docs/research-lab.md`. Reuses every table above
+# (candles for market data, `Backtest`/`BacktestTrade` are NOT reused
+# directly — an experiment's runs are their own rows below, deliberately
+# separate from ad-hoc `/api/v1/backtests` runs, since an experiment run
+# carries research-specific provenance (variant, dataset version, warnings)
+# that a plain backtest row doesn't model) — see DECISIONS.md ADR-032.
+
+
+class DatasetVersion(Base):
+    """One identified, versioned market-data slice (task spec §"Data
+    Versioning"). Immutable once created — a new coverage snapshot for the
+    same market/interval/period is a new row, never an update."""
+
+    __tablename__ = "dataset_versions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    version: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    exchange: Mapped[str] = mapped_column(String(50), nullable=False)
+    symbol: Mapped[str] = mapped_column(String(50), nullable=False)
+    interval: Mapped[str] = mapped_column(String(10), nullable=False)
+    start_time: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    end_time: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    candle_count: Mapped[int] = mapped_column(Integer, default=0)
+    coverage_pct: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    gap_count: Mapped[int] = mapped_column(Integer, default=0)
+    duplicate_count: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(Text, default="")
+    cleaning_method: Mapped[str] = mapped_column(Text, default="none")
+    timezone: Mapped[str] = mapped_column(String(20), default="UTC")
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    __table_args__ = (Index("ix_dataset_versions_market", "exchange", "symbol", "interval"),)
+
+
+class Experiment(Base):
+    """One experiment (task spec §"Experiment Registry"/"Experiment
+    Immutability"): `config` is persisted verbatim at creation time and
+    never mutated — a config change is always a new `Experiment` row, never
+    an in-place edit (`app/research/runner.py` enforces this)."""
+
+    __tablename__ = "experiments"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    experiment_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    config: Mapped[dict] = mapped_column(JSON, nullable=False)
+    config_fingerprint: Mapped[str] = mapped_column(String(32), nullable=False)
+    dataset_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("dataset_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    # PENDING|RUNNING|COMPLETED|FAILED|INSUFFICIENT_SAMPLE|PRODUCTION_CANDIDATE|REJECTED
+    status: Mapped[str] = mapped_column(String(30), default="PENDING")
+    git_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    software_version: Mapped[str] = mapped_column(String(20), default="v1")
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    __table_args__ = (Index("ix_experiments_user_id", "user_id"),)
+
+
+class ExperimentRun(Base):
+    """One (experiment, run_type, variant[, window]) execution — a single
+    experiment fans out into many runs (one per ablation variant, one per
+    walk-forward window, one per sensitivity sweep point)."""
+
+    __tablename__ = "experiment_runs"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    experiment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiments.id", ondelete="CASCADE"), nullable=False
+    )
+    # backtest|walk_forward_window|ablation_variant|sensitivity_point|monte_carlo|bootstrap
+    run_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    variant: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    window_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    parameter_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="completed")  # completed|no_data|failed
+    final_capital: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    num_trades: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+    completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (Index("ix_experiment_runs_experiment_id", "experiment_id"),)
+
+
+class ExperimentMetric(Base):
+    """One named metric value for one run — deliberately a narrow
+    (run, name) -> value table rather than dozens of nullable columns, so
+    adding a new metric (tail risk, trade distribution, ...) never requires
+    a migration. `is_available=False` mirrors `app.backtesting.metrics`'s
+    "label unavailable, never fabricate" rule."""
+
+    __tablename__ = "experiment_metrics"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiment_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (Index("ix_experiment_metrics_run_id", "run_id"),)
+
+
+class ExperimentTrade(Base):
+    """Same shape as `BacktestTrade`/`DemoTrade`, scoped by `run_id` — kept
+    separate rather than adding a nullable `run_id` to `backtest_trades` so
+    referential integrity is enforced at the DB level for both contexts
+    (same pattern `DATABASE.md` §3.2 already uses for `backtest_trades` vs.
+    `demo_trades`)."""
+
+    __tablename__ = "experiment_trades"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiment_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String(50), nullable=False)
+    side: Mapped[str] = mapped_column(String(10), nullable=False)
+    order_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    entry_price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    exit_price: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    quantity: Mapped[Decimal] = mapped_column(QUANTITY, nullable=False)
+    gross_pnl: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    fees: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    slippage: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    net_pnl: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    opened_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str] = mapped_column(String(30), default="position_closed")
+
+    __table_args__ = (Index("ix_experiment_trades_run_id", "run_id"),)
+
+
+class ExperimentEquityPoint(Base):
+    """Equity-curve time series for one run — same shape as
+    `BacktestEquityPoint`, scoped by `run_id`."""
+
+    __tablename__ = "experiment_equity_points"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiment_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    time: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    portfolio_value: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+
+    __table_args__ = (Index("ix_experiment_equity_points_run_id", "run_id"),)
+
+
+class ExperimentWarning(Base):
+    """One research warning (task spec §"Research Warnings") — never
+    deleted, never hidden (task spec §"Multiple Testing Warning": "Do not
+    hide unsuccessful experiments")."""
+
+    __tablename__ = "experiment_warnings"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    experiment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiments.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiment_runs.id", ondelete="CASCADE"), nullable=True
+    )
+    category: Mapped[str] = mapped_column(String(50), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    __table_args__ = (Index("ix_experiment_warnings_experiment_id", "experiment_id"),)
+
+
+class ExperimentArtifact(Base):
+    """A generated report export (task spec §"Reporting"). `content` stores
+    the rendered text inline (JSON/CSV/HTML are all text) — this platform
+    has no object storage (S3/MinIO) implemented yet (`ARCHITECTURE.md`
+    §"Object Storage" remains a target, not built — see `CLAUDE.md` §9),
+    so inline storage is a deliberate, documented interim choice rather
+    than a silently-skipped requirement; revisit if report sizes ever
+    become a real problem."""
+
+    __tablename__ = "experiment_artifacts"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    experiment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiments.id", ondelete="CASCADE"), nullable=False
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("experiment_runs.id", ondelete="CASCADE"), nullable=True
+    )
+    artifact_type: Mapped[str] = mapped_column(
+        String(20), nullable=False
+    )  # report_json|report_csv|report_html
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    __table_args__ = (Index("ix_experiment_artifacts_experiment_id", "experiment_id"),)

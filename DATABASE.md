@@ -1,6 +1,6 @@
 # DATABASE.md — Database Design
 
-Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) adds the Demo Trading/Backtesting/Replay schema — see §3.2 below. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `forecasts`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. `orders`/`trades` (fills)/`positions` in §3 below describe the *original, generic, later-phase* design; the schema actually implemented for this phase is Demo/Backtest-scoped (`demo_orders`/`demo_fills`/`demo_positions` and `backtest_trades`) rather than these generic tables — see §3.2. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§3.2/§4 below are new sections documenting what's actually implemented.
+Status: **partially implemented.** Alembic migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) creates a minimal `users`/`accounts`/`exchange_credentials` subset (see `DECISIONS.md` ADR-011 — no `roles`/`user_roles` yet) plus the full market-data schema below. Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) adds the Demo Trading/Backtesting/Replay schema — see §3.2 below. Migration `0003` adds the Forecasting schema (`forecasts`/`forecast_evaluations`, §3.3). Migration `0004` adds the Research Lab schema (`dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`, §3.4). `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain **design only**, unchanged from this document's original target — they belong to later phases. `orders`/`trades` (fills)/`positions` in §3 below describe the *original, generic, later-phase* design; the schema actually implemented for this phase is Demo/Backtest-scoped (`demo_orders`/`demo_fills`/`demo_positions` and `backtest_trades`) rather than these generic tables — see §3.2. This document defines the target schema so implementation is consistent with the architecture in `ARCHITECTURE.md`; §3.1/§3.2/§3.3/§3.4/§4 below are new sections documenting what's actually implemented.
 
 ---
 
@@ -166,6 +166,34 @@ Always-on dashboard alert log (no external delivery integration exists yet — s
 ### `readiness_evidence`
 Append-only per-gate readiness evaluation, with mandatory provenance. `id`, `subject_type` (`forward_test_session`), `subject_id`, `gate_id`, `status` (`PASS`/`WATCH`/`FAIL`/`INSUFFICIENT_EVIDENCE`), `source`, `source_id`, `configuration_version`, `calculation_method`, `detail` (json), `evaluated_at`. A new evaluation adds new rows — `latest_readiness_evidence` (repository helper) reads the most recent row per `gate_id`.
 
+## 3.5 Implemented (external task label "Phase 12" — Quantitative Research & Evaluation Laboratory; see `DECISIONS.md` ADR-032, ADR-035, `docs/research-lab.md`)
+
+Implemented in migration `0005`, models in `backend/app/db/models.py`. Deliberately separate from `backtests`/`backtest_trades`/`backtest_equity_points` (§3.2) — an experiment run carries research-specific provenance (ablation variant, dataset version, warnings) a plain ad-hoc backtest row doesn't model; neither duplicates the other's schema. `experiments`/`experiment_runs` also read (never write) `forward_test_sessions`/`readiness_evidence` (§3.4) as an additional evidence source — no new FK is added from Forward Testing into Research, keeping the dependency one-directional.
+
+### `dataset_versions`
+One identified, versioned market-data slice. `id`, `version` (unique, a hash of exchange/symbol/interval/period/candle-count), `exchange`, `symbol`, `interval`, `start_time`, `end_time`, `candle_count`, `coverage_pct`, `gap_count`, `duplicate_count`, `source`, `cleaning_method`, `timezone`, `created_at`.
+
+### `experiments`
+One experiment. `id`, `experiment_id` (unique, human-chosen), `user_id` (FK), `name`, `description`, `tags` (json), `config` (json — the full `ExperimentConfig`, persisted verbatim at creation and never mutated afterward — task spec "Experiment Immutability"), `config_fingerprint`, `dataset_version_id` (FK, nullable), `status` (`PENDING`/`RUNNING`/`COMPLETED`/`FAILED`/`INSUFFICIENT_SAMPLE`/`PRODUCTION_CANDIDATE`/`REJECTED`), `git_commit`, `software_version`, `started_at`, `completed_at`, `created_at`.
+
+### `experiment_runs`
+One (experiment, run_type, variant[, window/parameter]) execution — one experiment fans out into many runs (one per ablation variant, one per walk-forward window, one per sensitivity sweep point). `id`, `experiment_id` (FK), `run_type` (`backtest`/`walk_forward_window`/`ablation_variant`/`sensitivity_point`/`monte_carlo`/`bootstrap`), `variant` (nullable), `window_index` (nullable), `parameter_label` (nullable), `config` (json), `status`, `final_capital`, `num_trades`, `started_at`, `completed_at`.
+
+### `experiment_metrics`
+A narrow (run, name) → value table rather than dozens of nullable columns, so adding a new metric never requires a migration. `id`, `run_id` (FK), `name`, `value` (nullable float), `unit` (nullable), `is_available` (bool), `unavailable_reason` (nullable) — mirrors `app.backtesting.metrics`'s "label unavailable, never fabricate" rule at the persistence layer.
+
+### `experiment_trades` / `experiment_equity_points`
+Same shape as `backtest_trades`/`backtest_equity_points` (§3.2), scoped by `run_id` instead of `backtest_id` — kept as separate tables (not a shared table with a nullable dual-FK) for the same referential-integrity reason `DATABASE.md` already uses for `backtest_trades` vs. `demo_trades`.
+
+### `experiment_warnings`
+One research warning (task spec "Research Warnings") — never deleted, never hidden. `id`, `experiment_id` (FK), `run_id` (FK, nullable), `category`, `severity` (`INFO`/`WARNING`/`CRITICAL`), `message`, `created_at`.
+
+### `experiment_artifacts`
+A generated report export. `id`, `experiment_id` (FK), `run_id` (FK, nullable), `artifact_type` (`report_json`/`report_csv`/`report_html`), `content` (text — JSON/CSV/HTML are all text; this platform has no object storage implemented yet, so reports are stored inline rather than in S3/MinIO — a deliberate, documented interim choice), `created_at`.
+
+### `strategy_candidates`
+A configuration that may be promoted for demo use — never automatically. `id`, `experiment_id` (FK), `user_id` (FK), `name`, `status` (`RESEARCH`/`CANDIDATE`/`REVIEW_REQUIRED`/`REJECTED`/`APPROVED_FOR_DEMO`/`DEPRECATED`), `config_snapshot` (json, immutable), `evidence_summary` (json — ablation/baseline/regime/robustness findings backing the candidate), `reviewed_by` (nullable — the authenticated user who approved/rejected), `reviewed_at`, `review_notes`, `created_at`/`updated_at`. Every `status` transition into `APPROVED_FOR_DEMO` requires `reviewed_by` to be set — enforced in `app/research/execute.py`, not just by convention.
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
 ### `candles` (Implemented)
@@ -207,6 +235,18 @@ demo_accounts 1---* demo_portfolio_snapshots
 demo_accounts 1---* market_replay_sessions (via demo_account_id)
 users 1---* backtests 1---* backtest_trades
 backtests 1---* backtest_equity_points
+
+users 1---* experiments 1---* experiment_runs 1---* experiment_trades
+experiment_runs 1---* experiment_equity_points
+experiment_runs 1---* experiment_metrics
+experiments 1---* experiment_warnings
+experiments 1---* experiment_artifacts
+experiments *---1 dataset_versions
+experiments 1---* strategy_candidates
+users 1---* forward_test_sessions 1---* forward_test_decisions
+forward_test_sessions 1---* forward_test_metrics_snapshots
+forward_test_sessions 1---* forward_test_reconciliation_runs
+forward_test_sessions 1---* forward_test_alerts
 ```
 
 ## 6. Migrations
@@ -222,4 +262,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Migration `0003` (`backend/alembic/versions/0003_phase8_forecasting_schema.py`) implements the Forecasting schema (§3.3). Migration `0004` (`backend/alembic/versions/0004_phase11_forward_testing_schema.py`) implements the Forward Testing / Readiness schema (§3.4). All four verified against sqlite in the test suite (`0002`-`0004` upgrade/downgrade/upgrade round-trips also verified manually); none has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3 (`forecasts`/`forecast_evaluations` and the Forward Testing/Readiness tables are now implemented, see §3.3/§3.4 — the planning-stage sketch under §3 is superseded for those). This document will be updated further as later phases implement the remaining schema.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Migration `0003` (`backend/alembic/versions/0003_phase8_forecasting_schema.py`) implements the Forecasting schema (§3.3). Migration `0004` (`backend/alembic/versions/0004_phase11_forward_testing_schema.py`) implements the Forward Testing / Readiness schema (§3.4). Migration `0005` (`backend/alembic/versions/0005_phase12_research_lab_schema.py`) implements the Research Lab schema (§3.5). All five verified against sqlite in the test suite (`0002`-`0005` upgrade/downgrade/upgrade round-trips also verified manually); none has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3 (`forecasts`/`forecast_evaluations` and the Forward Testing/Readiness/Research Lab tables are now implemented, see §3.3/§3.4/§3.5 — the planning-stage sketch under §3 is superseded for those). This document will be updated further as later phases implement the remaining schema.

@@ -183,6 +183,12 @@ Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, an
 
 ---
 
+## Cross-Cutting: Quantitative Research & Evaluation Laboratory (external task label "Phase 12", built this session — see `docs/research-lab.md`, `DECISIONS.md` ADR-032, ADR-035)
+
+This does not map onto any single phase above — it is a research/evaluation harness over Phases 4 (Strategy Engine), 5 (Risk Engine), 7 (Backtesting), 8 (Forecasting), 9 (AI Advisory), and 11 (Forward Testing/Readiness), answering "what actually improves the trading system" by reusing all of them rather than building a new trading-system component. Implements an ablation ladder (baseline → strategy → +forecast → +LLM → +forecast+LLM → +full-Risk-Engine), chronological walk-forward evaluation, Monte Carlo/bootstrap uncertainty estimation, parameter sensitivity, an overfitting/multiple-testing/regression warnings engine, a DB-backed experiment registry, a `StrategyCandidate` human-approval workflow, a CLI, an API, and a dashboard. It does **not** substitute for Phase 10 (Decision Pipeline) — its own `pipeline.py`/`execute.py` wiring is research-only (historical/simulated backtests), never a live/demo order-placement path — and it now reads real `ForwardTestSession`/`ReadinessEvidence` rows from Phase 11 as additional evidence rather than re-deriving a walk-forward-window proxy for that purpose. No experiment, candidate, or research report can change `Phase 12`'s own live-trading gate above, start/stop a `TradingOrchestrator` bot or `ForwardTestSession`, or auto-promote a candidate to `APPROVED_FOR_DEMO` — every promotion requires an explicit human-authenticated approval call, and nothing in `app/research/` imports `app/execution/live_engine.py` or any exchange order-placement client — see `tests/security/test_research_isolation.py`.
+
+---
+
 ## Phase 12 — Live Trading Enablement
 
 - **Objectives:** Enable real-money execution via CoinDCX, gated by everything above.

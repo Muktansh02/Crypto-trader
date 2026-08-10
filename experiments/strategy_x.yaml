@@ -1,0 +1,68 @@
+# Strategy-only ablation (variant A baseline vs. B strategy). See
+# docs/research-lab.md for the full field reference and
+# CLAUDE.md/DECISIONS.md ADR-032 for how this fits Phase 11.
+#
+# "strategy_x" = the trend-following reference strategy
+# (backend/app/strategies/trend_following.py), used here as the
+# representative strategy across all four example configs so their
+# results are directly comparable in an ablation study.
+
+experiment_id: "exp-strategy-x-v1"
+name: "Strategy X (trend-following) vs. baselines"
+description: >
+  Does the trend-following reference strategy alone add value over the
+  mandatory baselines (buy-and-hold, no-trade, naive momentum, SMA
+  crossover)? No forecast, no LLM, no full Risk Engine — the simplest
+  possible ablation.
+tags: ["baseline", "research"]
+
+market_universe: ["BTC-USDT"]
+timeframe: "1h"
+exchange: "coindcx"
+base_currency: "USDT"
+
+start: "2025-01-01T00:00:00Z"
+end: "2025-06-01T00:00:00Z"
+
+strategy:
+  strategy_id: "trend-following"
+  parameters: {}
+
+risk:
+  profile: "balanced"
+  max_position_size_pct: 20
+  max_open_positions: 5
+  max_capital_deployed_pct: 80
+
+fees:
+  maker_bps: 10
+  taker_bps: 10
+
+slippage:
+  model: "fixed_pct"
+  slippage_pct: 0.0005
+
+initial_capital: 100000
+random_seed: 42
+
+variants: ["A_BASELINE", "B_STRATEGY"]
+baseline_kinds: ["BUY_AND_HOLD", "NO_TRADE", "NAIVE_MOMENTUM", "SMA_CROSSOVER"]
+
+walk_forward:
+  enabled: true
+  window_type: "expanding"
+  train_period_days: 60
+  test_period_days: 30
+  step_days: 30
+
+sensitivity:
+  enabled: false
+
+monte_carlo:
+  enabled: true
+  num_simulations: 1000
+
+minimum_sample:
+  min_trades: 20
+  min_evaluation_days: 30
+  min_regimes_observed: 1

@@ -34,6 +34,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/forward-testing" className="hover:text-white">
                 Forward Testing
               </Link>
+              <Link href="/research" className="hover:text-white">
+                Research Lab
             </nav>
           </header>
           <main className="flex-1 px-6 py-8 max-w-5xl w-full mx-auto">{children}</main>

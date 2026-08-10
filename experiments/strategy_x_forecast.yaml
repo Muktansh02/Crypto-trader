@@ -1,0 +1,71 @@
+# Strategy + Forecasting ablation (A baseline / B strategy / C strategy+forecast).
+# Isolates the forecasting layer's incremental value on top of strategy_x
+# (see strategy_x.yaml) — answers "does ForecastAwareStrategy's HOLD-only
+# downgrade actually help, or does it just cost trades?"
+
+experiment_id: "exp-strategy-x-forecast-v1"
+name: "Strategy X + Forecasting ablation"
+description: >
+  Adds the forecasting layer (ForecastAwareStrategy wrapping trend-following)
+  on top of strategy_x.yaml's baseline/strategy comparison. Uses the
+  naive-drift statistical baseline model by default — swap forecast.model_id
+  to a registered model (e.g. chronos-bolt-small, if the optional
+  [forecasting] dependency is installed) to evaluate a real pre-trained model
+  instead.
+tags: ["forecast", "research"]
+
+market_universe: ["BTC-USDT"]
+timeframe: "1h"
+exchange: "coindcx"
+base_currency: "USDT"
+
+start: "2025-01-01T00:00:00Z"
+end: "2025-06-01T00:00:00Z"
+
+strategy:
+  strategy_id: "trend-following"
+  parameters: {}
+
+forecast:
+  model_id: "baseline-drift"
+  horizon_steps: 1
+  require_direction_agreement: true
+
+risk:
+  profile: "balanced"
+  max_position_size_pct: 20
+  max_open_positions: 5
+  max_capital_deployed_pct: 80
+
+fees:
+  maker_bps: 10
+  taker_bps: 10
+
+slippage:
+  model: "fixed_pct"
+  slippage_pct: 0.0005
+
+initial_capital: 100000
+random_seed: 42
+
+variants: ["A_BASELINE", "B_STRATEGY", "C_STRATEGY_FORECAST"]
+baseline_kinds: ["BUY_AND_HOLD", "NO_TRADE", "NAIVE_MOMENTUM", "SMA_CROSSOVER", "NAIVE_FORECAST"]
+
+walk_forward:
+  enabled: true
+  window_type: "expanding"
+  train_period_days: 60
+  test_period_days: 30
+  step_days: 30
+
+sensitivity:
+  enabled: false
+
+monte_carlo:
+  enabled: true
+  num_simulations: 1000
+
+minimum_sample:
+  min_trades: 20
+  min_evaluation_days: 30
+  min_regimes_observed: 1

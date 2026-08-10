@@ -1,0 +1,68 @@
+# Strategy + LLM ablation (A baseline / B strategy / D strategy+LLM).
+# Isolates the AI Advisory layer's incremental value on top of strategy_x.
+# use_real_provider is deliberately false: replays the offline, deterministic
+# MockLLMProvider so this config can be run repeatedly with zero API cost
+# (task spec §"LLM Cost Control") — set to true (and configure
+# LLM_OPENROUTER_API_KEY) only for a deliberate, budget-aware real-provider run.
+
+experiment_id: "exp-strategy-x-llm-v1"
+name: "Strategy X + AI Advisory ablation"
+description: >
+  Adds the AI Advisory / LLM Market Intelligence layer on top of
+  strategy_x.yaml's baseline/strategy comparison, combined via
+  DefaultDecisionPolicy (ADR-004-safe: an LLM-only opinion never trades
+  alone). Offline MockLLMProvider by default.
+tags: ["llm", "research"]
+
+market_universe: ["BTC-USDT"]
+timeframe: "1h"
+exchange: "coindcx"
+base_currency: "USDT"
+
+start: "2025-01-01T00:00:00Z"
+end: "2025-06-01T00:00:00Z"
+
+strategy:
+  strategy_id: "trend-following"
+  parameters: {}
+
+llm:
+  mode: "REALTIME_LIGHT"
+  prompt_version: "decision-analysis-v1"
+  use_real_provider: false
+  decision_cache_bucket_seconds: 3600
+
+risk:
+  profile: "balanced"
+  max_position_size_pct: 20
+  max_open_positions: 5
+  max_capital_deployed_pct: 80
+
+fees:
+  maker_bps: 10
+  taker_bps: 10
+
+slippage:
+  model: "fixed_pct"
+  slippage_pct: 0.0005
+
+initial_capital: 100000
+random_seed: 42
+
+variants: ["A_BASELINE", "B_STRATEGY", "D_STRATEGY_LLM"]
+baseline_kinds: ["BUY_AND_HOLD", "NO_TRADE", "NAIVE_MOMENTUM", "SMA_CROSSOVER"]
+
+walk_forward:
+  enabled: false
+
+sensitivity:
+  enabled: false
+
+monte_carlo:
+  enabled: true
+  num_simulations: 500
+
+minimum_sample:
+  min_trades: 20
+  min_evaluation_days: 30
+  min_regimes_observed: 1
