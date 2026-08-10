@@ -93,15 +93,47 @@ async def lifespan(app: FastAPI):
     # POST .../start (assert_demo_only() runs on every start() call too).
     app.state.orchestrator_registry = {}
 
+    # Phase 11 — Forward Testing / Paper Trading. Unlike the orchestrator
+    # registry above, `ForwardTestSession` state is DB-backed and
+    # restart-recoverable — `recover_sessions` reattaches every session
+    # that was RUNNING/PAUSED when the process last stopped (task spec
+    # "Recover session after restart") before the app starts serving
+    # traffic. See app/forward_testing/recovery.py.
+    app.state.forward_test_registry = {}
+    from app.forward_testing.recovery import recover_sessions
+
+    await recover_sessions(app)
+
     logger.info("app_startup", live_trading_enabled=settings.live_trading_enabled)
     try:
         yield
     finally:
+        from app.forward_testing.runner import ForwardTestRunner
         from app.orchestrator.trading_orchestrator import TradingOrchestrator
 
         for orchestrator in list(app.state.orchestrator_registry.values()):
             if isinstance(orchestrator, TradingOrchestrator):
                 await orchestrator.stop()
+        for runner in list(app.state.forward_test_registry.values()):
+            if isinstance(runner, ForwardTestRunner):
+                # Graceful process shutdown, not a stop *request* — leave
+                # the session's DB status as RUNNING/PAUSED so the next
+                # startup's recover_sessions() reattaches it, rather than
+                # marking it STOPPED (which would be a lie about intent).
+                # Best-effort: a task/poller a caller (e.g. a test) already
+                # tore down independently must not fail the whole shutdown
+                # — mirrors the tolerance `TradingOrchestrator.stop()` above
+                # already has for its own task cancellation.
+                for poller in runner._pollers:  # noqa: SLF001 - shutdown-only internal access
+                    try:
+                        poller.stop()
+                    except Exception:  # noqa: BLE001
+                        pass
+                for task in runner._tasks:  # noqa: SLF001
+                    try:
+                        task.cancel()
+                    except Exception:  # noqa: BLE001
+                        pass
         await market_provider.aclose()
         await engine.dispose()
         logger.info("app_shutdown")

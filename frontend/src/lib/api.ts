@@ -607,3 +607,183 @@ export async function getRecentForecasts(
 ): Promise<RecentForecastRow[]> {
   return request(`/forecasting/forecasts/${encodeURIComponent(market)}?limit=${limit}`);
 }
+
+// --- Forward Testing / Paper Trading (Phase 11) --------------------------
+//
+// Talks to /api/v1/forward-testing/*. DEMO-ONLY, real-time paper trading
+// through the existing Decision Pipeline -> Risk Engine -> Demo Execution
+// stack — see docs/forward-testing.md. No endpoint here can enable live
+// trading (mode is always "demo", enforced server-side).
+
+export type ForwardTestSessionStatus =
+  | "CREATED"
+  | "RUNNING"
+  | "PAUSED"
+  | "STOPPED"
+  | "COMPLETED"
+  | "FAILED"
+  | "HALTED";
+
+export interface ForwardTestSessionHealth {
+  status: ForwardTestSessionStatus;
+  started_at: string | null;
+  last_market_event_at: string | null;
+  last_decision_at: string | null;
+  last_reconciliation_at: string | null;
+  last_metrics_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+  consecutive_errors: number;
+  decisions_evaluated: number;
+  orders_placed: number;
+  reconciliation_status: "NORMAL" | "WARNING" | "CRITICAL";
+  drift_state: "NORMAL" | "WATCH" | "DEGRADED" | "HALTED";
+}
+
+export interface ForwardTestSession {
+  id: string;
+  name: string;
+  status: ForwardTestSessionStatus;
+  demo_account_id: string;
+  markets: string[];
+  timeframes: string[];
+  strategy_ids: string[];
+  starting_capital: string;
+  drift_state: string;
+  reconciliation_state: string;
+  start_time: string | null;
+  end_time: string | null;
+  stop_reason: string | null;
+  baseline_backtest_id: string | null;
+  health: ForwardTestSessionHealth | null;
+}
+
+export interface CreateForwardTestSessionInput {
+  name: string;
+  demo_account_id?: string;
+  starting_capital?: number;
+  markets: string[];
+  timeframes?: string[];
+  strategy_ids: string[];
+  use_forecast?: boolean;
+  use_ai_advisory?: boolean;
+  risk_profile?: "conservative" | "balanced" | "aggressive";
+  baseline_backtest_id?: string;
+}
+
+export async function createForwardTestSession(
+  input: CreateForwardTestSessionInput
+): Promise<ForwardTestSession> {
+  return request("/forward-testing/sessions", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function listForwardTestSessions(): Promise<{ sessions: ForwardTestSession[] }> {
+  return request("/forward-testing/sessions");
+}
+
+export async function getForwardTestSession(sessionId: string): Promise<ForwardTestSession> {
+  return request(`/forward-testing/sessions/${sessionId}`);
+}
+
+export async function startForwardTestSession(sessionId: string): Promise<ForwardTestSession> {
+  return request(`/forward-testing/sessions/${sessionId}/start`, { method: "POST" });
+}
+
+export async function pauseForwardTestSession(
+  sessionId: string
+): Promise<{ status: ForwardTestSessionStatus }> {
+  return request(`/forward-testing/sessions/${sessionId}/pause`, { method: "POST" });
+}
+
+export async function resumeForwardTestSession(
+  sessionId: string
+): Promise<{ status: ForwardTestSessionStatus }> {
+  return request(`/forward-testing/sessions/${sessionId}/resume`, { method: "POST" });
+}
+
+export async function stopForwardTestSession(
+  sessionId: string
+): Promise<{ status: ForwardTestSessionStatus }> {
+  return request(`/forward-testing/sessions/${sessionId}/stop`, { method: "POST" });
+}
+
+export interface ForwardTestDecisionRow {
+  decision_id: string;
+  market: string;
+  timeframe: string | null;
+  strategy_id: string;
+  outcome: string;
+  reason: string;
+  regime: string | null;
+  forecast_direction: string | null;
+  llm_stance: string | null;
+  risk_status: string | null;
+  order_id: string | null;
+  decision_at: string;
+  execution_latency_ms: number | null;
+}
+
+export async function listForwardTestDecisions(
+  sessionId: string,
+  limit = 100
+): Promise<{ decisions: ForwardTestDecisionRow[] }> {
+  return request(`/forward-testing/sessions/${sessionId}/decisions?limit=${limit}`);
+}
+
+export interface ForwardTestMetricsRow {
+  window: string;
+  scope_type: string;
+  scope_value: string | null;
+  sample_size: number;
+  insufficient_sample: boolean;
+  metrics: Record<string, unknown>;
+  computed_at: string;
+}
+
+export async function getForwardTestMetrics(
+  sessionId: string
+): Promise<{ metrics: ForwardTestMetricsRow[] }> {
+  return request(`/forward-testing/sessions/${sessionId}/metrics`);
+}
+
+export interface ForwardTestReconciliationRun {
+  status: "NORMAL" | "WARNING" | "CRITICAL";
+  run_at: string;
+  mismatches: Record<string, unknown>[];
+}
+
+export async function getForwardTestReconciliation(
+  sessionId: string
+): Promise<{ runs: ForwardTestReconciliationRun[] }> {
+  return request(`/forward-testing/sessions/${sessionId}/reconciliation`);
+}
+
+export interface ForwardTestAlertRow {
+  severity: "INFO" | "WARNING" | "CRITICAL";
+  alert_type: string;
+  message: string;
+  created_at: string;
+}
+
+export async function getForwardTestAlerts(
+  sessionId: string
+): Promise<{ alerts: ForwardTestAlertRow[] }> {
+  return request(`/forward-testing/sessions/${sessionId}/alerts`);
+}
+
+export interface ReadinessGateResult {
+  gate_id: string;
+  status: "PASS" | "WATCH" | "FAIL" | "INSUFFICIENT_EVIDENCE";
+  source: string;
+  source_id: string;
+  configuration_version: string | null;
+  calculation_method: string;
+  detail: Record<string, unknown>;
+  evaluated_at: string;
+}
+
+export async function getForwardTestReadiness(
+  sessionId: string
+): Promise<{ gates: ReadinessGateResult[] }> {
+  return request(`/forward-testing/sessions/${sessionId}/readiness`);
+}

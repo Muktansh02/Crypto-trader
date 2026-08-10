@@ -155,6 +155,18 @@ The Decision Pipeline (`backend/app/decision_pipeline/`) and Orchestrator (`back
 
 No withdrawal, transfer, or wallet-send capability exists anywhere reachable from this module, or anywhere else in the codebase — see §6 above for the platform-wide least-privilege posture this inherits, not bypasses.
 
+## 11e. Forward Testing / Paper Trading Safety Boundary (Implemented)
+
+Forward Testing (`backend/app/forward_testing/`; see `docs/forward-testing.md`) adds a **fourth** independent DEMO-ONLY layer on top of §11d's three, then reuses the Decision Pipeline/Orchestrator's existing execution boundary unmodified — it introduces no new path to a real order:
+
+- **A live configuration cannot be constructed, not just rejected at runtime.** `ForwardTestSessionConfig.mode: Literal["demo"]` (pydantic) — a caller passing `"mode": "live"` gets a `ValidationError` (`422` at the API layer, via `CreateSessionIn.mode` mirroring the same `Literal`) before `assert_forward_test_demo_only()`, `Settings.live_trading_enabled`, or the Risk Engine's own check are even reached. `tests/security/test_forward_testing_demo_only.py::test_config_rejects_live_mode_at_construction` and `test_config_has_no_field_that_could_select_a_live_execution_path` (reflects over every field name for a `live`/`real_money`/`real_trading`/`withdraw` substring) prove this structurally, not just for the one field a developer remembered to check.
+- **`assert_forward_test_demo_only()`** (`app/forward_testing/safety.py`) re-checks `Settings.live_trading_enabled` and `app.risk.config.LIVE_TRADING_ENABLED`/`DEMO_ONLY` and is verified, by source inspection (not just a docstring claim), to be the literal first statement of `ForwardTestRunner.start()`.
+- **Static structural boundary.** `app/forward_testing/security_guard.py` fails the build if any module under `app/forward_testing/` or `app/readiness/` imports `app.execution.live_engine` or any `coindcx`-named module, and separately scans every file (except the guard itself) for the literal text `withdraw`/`withdrawal`/`wallet-send`/`wallet_send` — the task spec's explicit "LIVE SAFETY" search list, enforced by CI rather than left as a one-time manual check.
+- **The only path to placing an order** is the same one §11d already proves: `DecisionPipeline._execute` → `DemoAccountService.place_order` → `DemoExecutionEngine`, reused unmodified — `ForwardTestRunner` constructs and calls `DecisionPipeline` exactly as `TradingOrchestrator` does, adding no alternative execution path.
+- **Behavioral proof.** A full session lifecycle — create, start, stop — is run against the real app via the real HTTP API with the shared `AsyncHTTPClient.request` monkeypatched to raise if ever called (`test_full_session_lifecycle_never_calls_the_shared_http_transport`).
+
+No withdrawal, transfer, or wallet-send capability exists anywhere reachable from this module either — see §6.
+
 ## 12. Compliance Note
 
 This platform executes financial trades. Depending on jurisdiction and deployment scale, regulatory obligations (KYC/AML, financial services licensing, tax reporting) may apply. This is a technical security document, not legal advice — a compliance review is recommended before enabling Live trading for any user beyond the platform operator, and should be tracked as an explicit task before Phase 12 exits "pending."

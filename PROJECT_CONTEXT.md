@@ -2,14 +2,29 @@
 
 This file is a living status snapshot. Update it at the end of every work session so the next session (Claude or human) can resume without re-deriving context. For narrative history of decisions, see `DECISIONS.md`; for the phase plan, see `ROADMAP.md`; for granular tasks, see `TASKS.md`.
 
-**Last updated:** 2026-08-08
-**Updated by:** Branch-consolidation + Decision Pipeline/Orchestrator session (Claude) — merged the two remaining independently-built branches (Risk Engine, AI Advisory) onto the consolidated trunk, then built the Decision Pipeline / Autonomous Demo Trading Orchestrator (`ROADMAP.md` Phase 10, external task label "Phase 10") on top — see `docs/autonomous-demo.md` and `DECISIONS.md` ADR-030 through ADR-033
+**Last updated:** 2026-08-10
+**Updated by:** Forward Testing / Paper Trading session (Claude) — built `ROADMAP.md` Phase 11 (`app/forward_testing/`) on top of the Decision Pipeline trunk (`origin/claude/phase-10-demo-trading-bsja1q`), plus a new minimal Readiness Engine (`app/readiness/`) that did not previously exist — see `docs/forward-testing.md` and `DECISIONS.md` ADR-034 through ADR-036.
 
 ---
 
 ## Current Architecture
 
 Full detail in `ARCHITECTURE.md`. Summary: Python/FastAPI backend, React/Next.js/TypeScript frontend, PostgreSQL + TimescaleDB, Redis. Exchange-agnostic core via `ExchangeProvider`/`ExchangeReadOnlyClient` (read-only, no order-placement capability anywhere), CoinDCX as the first implementation, `MockExchangeProvider` for tests.
+
+## This Session's Contribution: Forward Testing / Paper Trading (`ROADMAP.md` Phase 11)
+
+**Repo state found at session start** (verified directly, not assumed): the repository's phase branches remained fragmented past the Decision Pipeline session. `origin/claude/phase-10-demo-trading-bsja1q` has the real, tested Decision Pipeline/Orchestrator (`docs/autonomous-demo.md`) this phase depends on; two sibling branches carrying external "Phase 11"/"Phase 12" labels (a Research Lab/ablation package, and production-infra work) were never merged with it and don't correspond to this repo's own `ROADMAP.md` numbering for those phases. No `ReadinessEngine` and no `docs/decision-pipeline.md` exist on *any* branch, despite the task brief assuming both already existed. See `DECISIONS.md` ADR-034 for the full record.
+
+**Built, on top of `phase-10-demo-trading-bsja1q` directly:**
+
+- **`backend/app/forward_testing/`** — `ForwardTestRunner`: a real-time, DEMO-ONLY paper-trading loop reusing the Decision Pipeline/Risk Engine/Demo Execution stack *unmodified*, fed real-(polled)-time market data via the existing `MarketPoller`. DB-persisted, restart-recoverable `ForwardTestSession` (config snapshot written once at first start, never mutated — "experiment immutability"; `app/forward_testing/recovery.py` reattaches every RUNNING/PAUSED session's background loops on process startup — the one durability gap `TradingOrchestrator`'s in-process-only bot registry had). Full decision journal (every outcome — traded or not — with full evidence and timing), freshness-gated (`STALE_MARKET_DATA`), rolling metrics (24h/7d/30d/all, sample-size-aware, market/strategy/regime-scoped), reconciliation (decision→order→fill→position→wallet cross-check, CRITICAL auto-halts new trades), drift detection (win-rate/loss-streak/drawdown, DEGRADED/HALTED auto-halts), forward-vs-backtest divergence flagging (`BACKTEST_FORWARD_DIVERGENCE`, configurable threshold), JSON/CSV/HTML report export.
+- **`backend/app/readiness/`** — a new, minimal Readiness Engine. `ForwardTestEvidenceProvider` reads only already-persisted evidence (never infers/recomputes). 11 gates (`forward_test`/`sample_size`/`risk_violations`/`operational_reliability`/`recovery`/`execution_reliability`/`model_health`/`drift`/`performance_stability`/`regime_coverage`/`cost`), each `PASS`/`WATCH`/`FAIL`/`INSUFFICIENT_EVIDENCE` with full provenance — never a fabricated `PASS`.
+- **`backend/app/api/v1/forward_testing_routes.py`** — mounted at `/api/v1/forward-testing`: session CRUD/start/pause/resume/stop, decisions/metrics/reconciliation/alerts/readiness/report.
+- **`frontend/src/app/forward-testing/`** — list+create page and a 6-tab session detail page, following the existing `demo/[id]/page.tsx` pattern. **Verified against a real running session in a real browser this session** (backend + frontend launched, a session created/started/observed evaluating real Decision Pipeline calls, screenshotted, then stopped and torn down cleanly).
+- **Safety**: a fourth independent DEMO-ONLY layer (`ForwardTestSessionConfig.mode: Literal["demo"]` — structurally cannot express a live configuration) on top of the three `docs/autonomous-demo.md` §5 already has. `tests/security/test_forward_testing_demo_only.py`: structural import/text scanning + a full session lifecycle with the shared HTTP transport monkeypatched to raise if ever called.
+- **35 new tests** (`tests/integration/test_forward_testing.py`, `tests/security/test_forward_testing_demo_only.py`) — see Testing Status below. **All 917 backend tests pass.**
+- **Real bugs found and fixed via testing**: a Python-logging `extra={"message": ...}` key collision (`KeyError` on every alert), a naive-vs-aware datetime comparison crash in two places (sqlite doesn't persist tzinfo despite `DateTime(timezone=True)`), and a real sqlite (test/dev only) lock-contention/orphaned-connection issue under this module's real concurrent background loops (fixed: busy-timeout, deferred first-pass on two loops, and proper `await`-ing of test-side task cancellation — see `DECISIONS.md` ADR-036 for what else was tried and reverted).
+- **Deliberately not built**: automated Live-eligibility promotion-policy workflow, external alert delivery, per-session persisted LLM cost, PDF export, distributed session control. Full list: `docs/forward-testing.md` §16.
 
 ## This Session's Second Contribution: Decision Pipeline / Autonomous Demo Trading Orchestrator
 
@@ -72,45 +87,47 @@ Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecast
 
 ## Next Milestone
 
-All nine originally-fragmented phase branches are merged onto one trunk, and `ROADMAP.md` Phase 10 (Decision Pipeline) is now built on top. Per `ROADMAP.md`'s dependency ordering, the honest next steps are:
+`ROADMAP.md` Phase 11 (Forward Testing) is now built on top of the Decision Pipeline trunk. Per `ROADMAP.md`'s dependency ordering, the honest next steps are:
 1. **Unify the two risk gates** (`BasicDemoRiskGate` vs. the fuller `RiskEngine`) — `DECISIONS.md` ADR-033 documents why they're still separate; a hard prerequisite before Phase 12 (Live Trading) can even be considered.
-2. **Build a frontend dashboard** for the orchestrator (`ROADMAP.md` Phase 14, or a scoped-down bot control page sooner) — none exists yet; bots can only be controlled via the API today.
+2. **An automated Live-eligibility promotion-policy workflow** on top of the new Readiness Engine (`app/readiness/`) — the engine now produces real, evidence-based gate results; nothing yet turns "all gates PASS for N days" into an automated "this strategy is Live-eligible" decision. Deliberately left as a human-reviewed judgment call this session — see `docs/forward-testing.md` §16.
 3. **Finish Phase 1 — RBAC/MFA/refresh-token rotation** — reference designs exist on `phase-3-auth-vault`; still needs a deliberate merge (see `DECISIONS.md` ADR-023 for why it wasn't force-merged).
-4. **Phase 11 — Forward Testing's promotion-policy mode** — a running bot against real market data + demo execution already *is* a forward test in substance (see `docs/autonomous-demo.md` §11); formalizing minimum-duration/performance/risk-compliance gating for Live-eligibility is still open.
-5. **Unify the two backtest runners** (Strategy Engine's `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) — the Decision Pipeline uses neither (it evaluates live/polled candles, not historical replay), so this is still open for whoever builds Decision-Pipeline-driven backtesting.
+4. **Merge the still-fragmented Research Lab / production-infra branches** onto this trunk once a session's actual task needs them (`DECISIONS.md` ADR-034) — the same branch-fragmentation problem ADR-020/030/031 fixed once has recurred and was worked around again, not fixed at the root.
+5. **Unify the two backtest runners** (Strategy Engine's `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) — still open.
+6. **A general frontend dashboard** beyond Demo/Forecasting/Forward-Testing (`ROADMAP.md` Phase 14) — the orchestrator's own bots are still API-only.
 
 Confirm with the user before choosing which to start.
 
 ## Database Status
 
-Alembic migrations `0001`/`0002`/`0003` exist and create the schema through Phase 8's scope (`0003` adds `forecasts`/`forecast_evaluations` — see `DATABASE.md` §3.3). All three verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox). The Decision Pipeline/Orchestrator (this session) adds no new tables — decision audit records reuse the existing `ExecutionEvent` table (`event_type="decision_pipeline_evaluated"`), and bot config/health are in-process only, not persisted — see `docs/autonomous-demo.md` §16.
+Alembic migrations `0001`-`0004` exist. `0004` (this session) adds the Forward Testing/Readiness schema: `forward_test_sessions`, `forward_test_decisions`, `forward_test_metrics_snapshots`, `forward_test_reconciliation_runs`, `forward_test_market_data_events`, `forward_test_alerts`, `readiness_evidence` — see `DATABASE.md` §3.4. All four verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox). Portfolio state itself is unchanged — a forward-test session trades through its own `demo_accounts` row, same tables every other demo account uses.
 
 ## API Status
 
-Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run`, `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*`, `/api/v1/ai/*`, and now `/api/v1/orchestrator/bots*` (create/list/get, start/pause/resume/stop/emergency-stop/reset-emergency-stop, decisions — this session, authenticated, in-process only; see `docs/autonomous-demo.md` §6).
+Implemented and documented in `API_REFERENCE.md`: `/auth/*`, `/exchange/*`, `/account/*`, `/market/*`, `/health*`, `/demo/*`, `/backtests`, `/replay/*`, `/strategies`, `/signals/generate`, `/regimes/detect`, `/backtests/run`, `/forecasting/{models,forecast,forecasts/{market},health}`, `/api/v1/risk/*`, `/api/v1/ai/*`, `/api/v1/orchestrator/bots*`, and now `/api/v1/forward-testing/*` (session CRUD/start/pause/resume/stop, decisions/metrics/reconciliation/alerts/readiness/report — this session, authenticated; see `docs/forward-testing.md` §11).
 
 ## Deployment Status
 
-CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.yml`/`docker-compose.prod.yml` now exist (from the consolidated Phase 1 scaffold) but are config-validated, not build-verified — no Docker daemon in this sandbox. Local dev: `backend/requirements-dev.txt` + venv, `npm install` in `frontend/`. The orchestrator runs as background `asyncio` tasks inside the existing FastAPI process — no new service/worker required, but bots do not survive a process restart (see `docs/autonomous-demo.md` §13).
+CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.yml`/`docker-compose.prod.yml` now exist (from the consolidated Phase 1 scaffold) but are config-validated, not build-verified — no Docker daemon in this sandbox. Local dev: `backend/requirements-dev.txt` + venv, `npm install` in `frontend/`. Forward-test sessions (like the orchestrator's bots) run as background `asyncio` tasks inside the existing FastAPI process — no new service/worker required — but, unlike the orchestrator's bots, they **do** survive a process restart: `app/forward_testing/recovery.py` reattaches every RUNNING/PAUSED session on the next startup (see `docs/forward-testing.md` §2/§4).
 
 ## Testing Status
 
-Backend: **891/891 tests pass** (600 pre-existing trunk + 124 Risk Engine + 141 AI Advisory + 26 net new from this session's Decision Pipeline/Orchestrator work — 4 Decision Pipeline integration, 7 orchestrator lifecycle integration, 16 orchestrator unit, 7 orchestrator security, minus a handful of stale-test fixes along the way), 1 skipped (optional Chronos-Bolt dependency not installed). `ruff check`, `black --check`, and `mypy app` (179 source files) all clean. Frontend: 16 tests (`vitest`), `next lint`, `tsc --noEmit`, and `next build` all pass — untouched by this session's backend-only work. See `TESTING.md` for exact commands.
+Backend: **917/917 tests pass** (891 pre-existing trunk + 35 new from this session's Forward Testing/Readiness work, minus a handful of pre-existing tests that needed the new `/api/v1/forward-testing/` prefix added to an existing allowlist), 1 skipped (optional Chronos-Bolt dependency not installed). `ruff check`, `black --check`, and `mypy app` all clean. Frontend: `next lint`, `tsc --noEmit`, and `next build` all pass, including the two new pages; the new dashboard was additionally verified against a real running forward-test session in a real headless-Chromium browser this session (backend + frontend launched locally, screenshots taken of the overview/decisions/readiness views, then torn down). See `TESTING.md` for exact commands.
 
 ## Current Blockers
 
 - No Postgres+TimescaleDB instance available in this sandbox to validate migrations against a real hypertable setup.
 - No Docker daemon available in this sandbox to build-verify the Docker images/compose stack.
-- CoinDCX's live documentation and public API remain unreachable in this session's network environment — the fee schedule used (`app/execution/fees.py`) is a documented placeholder, not a verified CoinDCX rate (`DECISIONS.md` ADR-016).
-- No WebSocket candle stream exists (CoinDCX WebSocket manager covers ticker/order-book only) — the orchestrator's `MarketPoller` uses REST polling instead; see `docs/autonomous-demo.md` §4.2.
-- Open questions carried over: background job framework (Celery vs Arq — now more directly relevant, since the orchestrator currently runs in-process rather than as a dedicated worker), frontend state-management library, production container orchestration target — see `DECISIONS.md` "Open Questions". (The exact signal-aggregation weighting formula question is now resolved — ADR-032.)
+- CoinDCX's live documentation and public API remain unreachable in this session's network environment (confirmed again this session: `GET /exchange/v1/markets_details` returns `403 Forbidden` through this sandbox's egress proxy) — the fee schedule used (`app/execution/fees.py`) is a documented placeholder, not a verified CoinDCX rate (`DECISIONS.md` ADR-016). This also means a forward-test session's own `validate_start_preconditions` market-data check will correctly reject a start in this sandbox against the real `CoinDCXProvider` — verified directly; the manual browser smoke test used `MockExchangeProvider` instead, the same substitution the automated test suite already makes.
+- No WebSocket candle stream exists (CoinDCX WebSocket manager covers ticker/order-book only) — both the orchestrator's and the forward-test runner's `MarketPoller` use REST polling instead.
+- Open questions carried over: background job framework (Celery vs Arq), frontend state-management library, production container orchestration target — see `DECISIONS.md` "Open Questions".
 
 ## How to Resume
 
-1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md`/`docs/autonomous-demo.md` if touching Strategy, Risk, Forecasting, AI Advisory, or the Orchestrator.
-2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes (891/891 as of this session).
+1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md`/`docs/autonomous-demo.md`/`docs/forward-testing.md` depending which layer you're touching.
+2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes (917/917 as of this session).
 3. `cd frontend && npm install && npm run build` to confirm the frontend still builds.
 4. Confirm scope with the user before starting the next phase — see "Next Milestone" above.
-5. Do not assume the Risk Engine (`app/risk/`) is unified with `BasicDemoRiskGate` — `DemoExecutionEngine` still only consults `BasicDemoRiskGate` internally; the Decision Pipeline separately runs the full `RiskEngine` upstream. See `DECISIONS.md` ADR-030/ADR-033 and `RISK_ENGINE.md`.
+5. Do not assume the Risk Engine (`app/risk/`) is unified with `BasicDemoRiskGate` — `DemoExecutionEngine` still only consults `BasicDemoRiskGate` internally; the Decision Pipeline (and Forward Testing, which reuses it unmodified) separately runs the full `RiskEngine` upstream. See `DECISIONS.md` ADR-030/ADR-033 and `RISK_ENGINE.md`.
+6. Do not assume the Research Lab or production-infra branches are merged onto this trunk — they aren't; see `DECISIONS.md` ADR-034 before assuming any capability from either exists here.
 6. Do not assume a running bot has AI Advisory enabled by default — `ai_engine=None` unless explicitly injected when a bot is created; see `docs/autonomous-demo.md` §6.
 7. Do not assume any frontend UI exists for the orchestrator — control is API-only today (`/api/v1/orchestrator/bots*`).

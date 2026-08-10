@@ -220,11 +220,17 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 
 **Implemented (`backend/app/backtesting/`):** `MarketReplayEngine` (single-symbol, deterministic, event-driven — `window()` is the only look-ahead-safe candle-history accessor, `step()` advances exactly one bar, `speed` only paces `run_paced()`'s sleep and never changes outputs) reused identically by `BacktestRunner` (fast, unattended, `speed="max"` equivalent) and the live-facing Market Replay API (`/api/v1/replay/*`, paced by repeated `advance()` calls). Both drive the exact same `DemoExecutionEngine` used for live Demo Trading — no separate `SimulatedExecutionAdapter` exists because Demo mode already *is* simulated. `metrics.py` computes the standard performance suite, labeling a metric `None` (with a `warnings` entry) rather than fabricating it when the sample size is insufficient. Reproducibility metadata (`dataset_id`/version, strategy/config/fee/slippage/execution-model/software versions, timestamp) is captured per run and persisted on `backtests`. No Strategy Engine exists yet, so a backtest's `on_bar` hook defaults to `None` — a backtest run today validates the execution/portfolio/metrics machinery against real historical candles, not a trading strategy's edge.
 
-## 13. Forward Testing
+## 13. Forward Testing ✅ IMPLEMENTED (`ROADMAP.md` Phase 11 — see `docs/forward-testing.md`)
 
-- Automated, continuous paper-trading validation of a candidate strategy against live market data before it is allowed to run Live.
-- Uses the real-time Market Data Service and full Decision Pipeline + Risk Engine; execution is simulated (same `SimulatedExecutionAdapter` as Backtesting, but fed live rather than historical data).
-- A strategy must meet configurable promotion criteria (minimum Forward-Test duration, performance thresholds, risk-limit compliance) before it can be enabled for Live trading — enforced by policy, not just convention.
+- Automated, continuous paper-trading validation of a candidate strategy against live (real-time-polled) market data — `ForwardTestRunner` (`backend/app/forward_testing/`), reusing the *unmodified* Decision Pipeline (§9) + Risk Engine (§10); execution is simulated via the same `DemoExecutionEngine`/`DemoAccountService` Backtesting/Demo Trading already use (this repo did not build a separate `SimulatedExecutionAdapter` class — `DemoExecutionEngine` already *is* that adapter across all three modes, per ADR-002).
+- Sessions (`ForwardTestSession`) are DB-persisted and restart-recoverable — the one durability gap the earlier Autonomous Demo Trading Orchestrator (§9) had.
+- Feeds a Readiness Engine (§13a, new this session) real evidence: rolling performance metrics, reconciliation health, drift state, execution reliability. **A configurable promotion-policy workflow turning that evidence into an automated "Live-eligible" decision is not yet built** — the Readiness Engine surfaces gate-by-gate evidence (never a fabricated aggregate PASS), left for a deliberate future decision rather than an automated one; see `docs/forward-testing.md` §16.
+
+## 13a. Readiness Engine ✅ IMPLEMENTED (new this session — see `DECISIONS.md` ADR-034)
+
+- `backend/app/readiness/` — evaluates real evidence from a `ForwardTestSession` (`ForwardTestEvidenceProvider`) against 11 gates (sample size, risk violations, operational/execution reliability, recovery, model health, drift, performance stability, regime coverage, cost, and an overall "has this test actually run" gate).
+- Every gate result is one of `PASS`/`WATCH`/`FAIL`/`INSUFFICIENT_EVIDENCE`, with mandatory provenance (source, source ID, timestamp, configuration version, calculation method) — a gate with no underlying evidence returns `INSUFFICIENT_EVIDENCE`, never a default `PASS`.
+- Did not exist anywhere in this codebase before this session, despite being assumed pre-existing by the task that produced Forward Testing — see `DECISIONS.md` ADR-034 for the discrepancy and why it was built here rather than assumed away.
 
 ## 14. Portfolio Management
 

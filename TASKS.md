@@ -264,15 +264,25 @@ Note: the "AI Advisory / LLM Market Intelligence Engine" section above already i
 
 See `docs/autonomous-demo.md` §16 for the complete "Known Limitations" list with full rationale for each item above.
 
-## Phase 11 — Forward Testing (not started — but see note)
+## Phase 11 — Forward Testing ✅ SUBSTANTIALLY COMPLETE (this session)
 
-Note: `TradingOrchestrator` (Phase 10, above) is scheduler-driven and runs against real (polled) market data with demo execution — the substance of "forward testing" already exists via a regular bot run. What's genuinely missing is a dedicated mode/reporting layer, not the underlying mechanism:
-
-- [ ] Forward-Test Runner (scheduler-driven)
-- [ ] Promotion policy engine (duration + performance + risk compliance)
-- [ ] Dashboard/API visibility into promotion status
-- [ ] Tests: promotion gating correctness
-- [ ] Update `RISK_ENGINE.md`, `CHANGELOG.md`
+- [x] Forward-Test Runner (`ForwardTestRunner`) reusing the existing Decision Pipeline/Risk Engine/Demo Execution stack, fed real-(polled)-time market data
+- [x] DB-persisted, restart-recoverable session state (`ForwardTestSession` + `app/forward_testing/recovery.py`)
+- [x] Real-time decision journal with full evidence + non-trade outcomes (`STALE_MARKET_DATA`/`INSUFFICIENT_CONFIDENCE`/etc.)
+- [x] Critical accounting test (starting capital + realized/unrealized P&L − fees == equity, via the real `VirtualLedger`)
+- [x] Rolling metrics (24h/7d/30d/all), market/strategy breakdowns, sample-size awareness
+- [x] Reconciliation (decision→order→fill→position→wallet cross-check) with CRITICAL auto-halt
+- [x] Drift detection (win-rate/loss-streak/drawdown) with DEGRADED/HALTED auto-halt
+- [x] Forward-vs-backtest comparison + `BACKTEST_FORWARD_DIVERGENCE` flagging (configurable threshold)
+- [x] New minimal Readiness Engine (`backend/app/readiness/`) — 11 gates, `INSUFFICIENT_EVIDENCE` never defaulted to `PASS` — did not exist in this repo before this session, see `DECISIONS.md` ADR-034
+- [x] API (`/api/v1/forward-testing/*`) + dashboard (`/forward-testing`, `/forward-testing/[id]`) — dashboard verified against a real running session in a real browser
+- [x] Security: DEMO-ONLY structural + behavioral proofs (`tests/security/test_forward_testing_demo_only.py`), live-config rejection (structural — `mode: Literal["demo"]`)
+- [x] 35 new tests; 917/917 backend tests pass
+- [ ] Promotion policy engine (duration + performance + risk compliance auto-gating Live eligibility) — **not built**, deliberate — see `docs/forward-testing.md` §16 and `ROADMAP.md` Phase 11's updated acceptance-criteria note
+- [ ] External alert delivery (email/webhook) — log + persisted row only
+- [ ] Per-session persisted LLM cost (the `cost` readiness gate is always `INSUFFICIENT_EVIDENCE` today)
+- [ ] PDF report export — no PDF library exists in this repo's dependencies (JSON/CSV/HTML implemented)
+- [x] Update `docs/forward-testing.md` (new), `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md`, `DEPLOYMENT.md`
 
 ## Phase 12 — Live Trading Enablement (not started)
 

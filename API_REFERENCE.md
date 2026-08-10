@@ -197,13 +197,27 @@ Replays stored historical candles (`GET /market/candles`'s underlying table) thr
 
 `final_capital`, `total_return_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `calmar_ratio`, `win_rate`, `profit_factor` are all nullable — `app/backtesting/metrics.py` labels a metric unavailable rather than guessing when the sample size is insufficient (e.g. no losing trades yet for `profit_factor`, fewer than 2 equity-curve periods for `sharpe_ratio`).
 
-## 9. Forward Testing (Planned — Phase 11)
+## 9. Forward Testing (Implemented — `ROADMAP.md` Phase 11, this session)
 
-| Method | Path | Description | Min Role |
+Mounted at `/api/v1/forward-testing`, behind the same JWT auth every other authenticated endpoint uses. Sessions are DB-persisted (`ForwardTestSession`) and restart-recoverable — see `docs/forward-testing.md`. This supersedes the originally-planned `/api/v1/forward-tests/{strategy_id}` shape below with a session-based one (a caller can run several concurrent sessions per strategy, e.g. an LLM-on/LLM-off pair).
+
+| Method | Path | Description | Status |
 |---|---|---|---|
-| GET | `/api/v1/forward-tests/{strategy_id}` | Current forward-test status & promotion progress | viewer |
-| POST | `/api/v1/forward-tests/{strategy_id}/start` | Begin forward-test run | trader |
-| POST | `/api/v1/forward-tests/{strategy_id}/stop` | Stop forward-test run | trader |
+| POST | `/api/v1/forward-testing/sessions` | Create a session (server-validated `ForwardTestSessionConfig`); starts `CREATED` | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions` | List the caller's sessions | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}` | One session's config + live health (if running in this process) | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/start` | Validates preconditions (safety/DB/market-data/risk-engine), `CREATED` -> `RUNNING` | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/pause` | `RUNNING` -> `PAUSED` (market data/health monitoring keep running) | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/resume` | `PAUSED` -> `RUNNING`; never resets the portfolio | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/stop` | -> `STOPPED`; historical rows remain immutable | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/decisions` | Decision journal (every outcome, traded or not; filterable by outcome) | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/metrics` | Latest rolling metrics per window/market/strategy/regime scope | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/reconciliation` | Reconciliation run history (NORMAL/WARNING/CRITICAL) | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/alerts` | Alert history | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/readiness` | Evaluates + returns all 11 Readiness Engine gates | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/report?format=json\|csv\|html` | Full report export (PDF not implemented — no PDF library in this repo) | **Implemented** |
+
+Note: nothing under this prefix can place a *real* order — every session only ever drives `DemoAccountService`/`DemoExecutionEngine` via the unmodified `DecisionPipeline`, never `LiveExecutionEngine`. `ForwardTestSessionConfig.mode` is a fixed `Literal["demo"]` — a live configuration cannot even be constructed, let alone submitted. See `tests/security/test_forward_testing_demo_only.py` for the layered proof.
 
 ## 10. Decision Audit (Planned — Phase 10)
 

@@ -141,6 +141,31 @@ Persisted `app.forecasting.schema.Forecast` output (migration `0003`). `id`, `fo
 ### `forecast_evaluations`
 Realized-outcome comparison for a stored forecast, recorded once the target time has actually passed — never fabricated before the outcome is known. `id`, `forecast_id` (FK → `forecasts.forecast_id`, cascade delete), `evaluated_at`, `target_time`, `predicted_value`, `actual_value`, `absolute_error`, `direction_correct` (nullable bool), `within_prediction_interval` (nullable bool). Indexed on `forecast_id`.
 
+## 3.4 Implemented (Phase 11 in repo `ROADMAP.md` terms — Forward Testing / Readiness)
+
+Implemented in migration `0004`, models in `backend/app/db/models.py`. Full design: `docs/forward-testing.md`. A forward-test session's own portfolio state is **not** duplicated here — it trades through a regular `demo_accounts` row (§3.2), reusing `demo_wallets`/`demo_orders`/`demo_fills`/`demo_positions`/`demo_trades`/`demo_portfolio_snapshots` unchanged.
+
+### `forward_test_sessions`
+One row per forward-test session. `id`, `user_id` (FK), `demo_account_id` (FK), `name`, `status` (`CREATED`/`RUNNING`/`PAUSED`/`STOPPED`/`COMPLETED`/`FAILED`/`HALTED`), `strategy_ids`/`markets`/`timeframes` (json), `use_forecast`/`forecast_model_id`/`forecast_version`, `use_ai_advisory`/`llm_model`/`llm_prompt_version`, `risk_configuration_version`, `risk_configuration_snapshot` (json), `starting_capital`, `config_snapshot` (json — the full immutable configuration, written once at first start, never updated — "experiment immutability"), `git_commit`, `baseline_backtest_id` (FK → `backtests.id`, nullable), `drift_state`, `reconciliation_state`, `start_time`/`end_time`, `stop_reason`, `created_by`, `created_at`/`updated_at`.
+
+### `forward_test_decisions`
+One row per decision-evaluation cycle (traded or not) — the decision journal. `id`, `session_id` (FK), `decision_id` (links to the same decision's `ExecutionEvent` audit row via `DecisionPipeline`'s own payload, when the pipeline was actually reached), `market`/`timeframe`/`strategy_id`/`strategy_version`, `outcome` (`NO_TRADE`/`HOLD`/`INSUFFICIENT_CONFIDENCE`/`RISK_REJECT`/`RISK_APPROVED_EXECUTED`/`RISK_REDUCED_EXECUTED`/`EXECUTION_FAILED`/`STALE_MARKET_DATA`/...), `reason`, `regime`, `forecast_direction`/`forecast_confidence`/`forecast_model_version`, `llm_stance`/`llm_model`, `risk_status`, `order_id`, `market_observation_at`/`decision_at`/`order_at`/`fill_at`/`execution_latency_ms`, `evidence` (json — the full `TradeDecision.to_audit_payload()` when the pipeline was reached). Indexed on `(session_id, decision_at)` and `(session_id, outcome)`.
+
+### `forward_test_metrics_snapshots`
+Periodically-computed metrics, scoped by window/market/strategy/regime — never one aggregated, misleading number. `id`, `session_id` (FK), `computed_at`, `window` (`24h`/`7d`/`30d`/`all`), `scope_type` (`session`/`market`/`strategy`/`regime`), `scope_value`, `sample_size`, `insufficient_sample`, `metrics` (json — the full `PerformanceMetrics` shape, reused from `app.backtesting.metrics`).
+
+### `forward_test_reconciliation_runs`
+One row per reconciliation pass. `id`, `session_id` (FK), `run_at`, `status` (`NORMAL`/`WARNING`/`CRITICAL`), `mismatches` (json list), `detail` (json).
+
+### `forward_test_market_data_events`
+Connection loss / gap / stale-data / reconnect log — gaps are recorded, never silently hidden. `id`, `session_id` (FK), `time`, `event_type` (`GAP`/`STALE`/`RECONNECT`/`DISCONNECT`), `symbol`, `detail` (json).
+
+### `forward_test_alerts`
+Always-on dashboard alert log (no external delivery integration exists yet — see `docs/forward-testing.md` §16). `id`, `session_id` (FK, nullable), `severity` (`INFO`/`WARNING`/`CRITICAL`), `alert_type`, `message`, `payload` (json), `created_at`.
+
+### `readiness_evidence`
+Append-only per-gate readiness evaluation, with mandatory provenance. `id`, `subject_type` (`forward_test_session`), `subject_id`, `gate_id`, `status` (`PASS`/`WATCH`/`FAIL`/`INSUFFICIENT_EVIDENCE`), `source`, `source_id`, `configuration_version`, `calculation_method`, `detail` (json), `evaluated_at`. A new evaluation adds new rows — `latest_readiness_evidence` (repository helper) reads the most recent row per `gate_id`.
+
 ## 4. Time-Series Entities (TimescaleDB Hypertables)
 
 ### `candles` (Implemented)
@@ -197,4 +222,4 @@ Alembic manages schema migrations; no manual schema edits against any environmen
 
 ## 8. Status
 
-Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Migration `0003` (`backend/alembic/versions/0003_phase8_forecasting_schema.py`) implements the Forecasting schema (§3.3). All three verified against sqlite in the test suite (`0002`/`0003` upgrade/downgrade/upgrade round-trips also verified manually); none has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3 (`forecasts`/`forecast_evaluations` are now implemented, see §3.3 — the planning-stage sketch under §3 is superseded). This document will be updated further as later phases implement the remaining schema.
+Migration `0001` (`backend/alembic/versions/0001_phase4_initial_schema.py`) implements the minimal `users`/`accounts`/`exchange_credentials` subset plus the full market-data schema (§3.1, §4). Migration `0002` (`backend/alembic/versions/0002_phase5_demo_trading_schema.py`) implements the Demo Trading/Backtesting/Replay schema (§3.2). Migration `0003` (`backend/alembic/versions/0003_phase8_forecasting_schema.py`) implements the Forecasting schema (§3.3). Migration `0004` (`backend/alembic/versions/0004_phase11_forward_testing_schema.py`) implements the Forward Testing / Readiness schema (§3.4). All four verified against sqlite in the test suite (`0002`-`0004` upgrade/downgrade/upgrade round-trips also verified manually); none has been run against a real Postgres+TimescaleDB instance (none was available in the session sandbox) — do that before relying on the hypertable/retention-policy statements in a real environment. `strategies`, `strategy_configs`, `risk_profiles`, `decisions`, `advisory_opinions`, `notifications`, `audit_log` remain undesigned-in-code, per the original target in §3 (`forecasts`/`forecast_evaluations` and the Forward Testing/Readiness tables are now implemented, see §3.3/§3.4 — the planning-stage sketch under §3 is superseded for those). This document will be updated further as later phases implement the remaining schema.

@@ -181,6 +181,12 @@ def test_no_live_order_placement_endpoints_exist(client):
         # tests/security/test_orchestrator_demo_only.py for the engine-level
         # proof, including a live-HTTP-transport monkeypatch behavioral test.
         "/api/v1/orchestrator/",
+        # Forward Testing / Paper Trading (repo Phase 11): session
+        # start/pause/resume/stop only ever drive DecisionPipeline ->
+        # DemoAccountService (never LiveExecutionEngine/coindcx) — see
+        # tests/security/test_forward_testing_demo_only.py for the
+        # engine-level proof.
+        "/api/v1/forward-testing/",
     )
 
     for path, methods in paths.items():

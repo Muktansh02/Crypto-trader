@@ -167,15 +167,19 @@ Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, an
 
 ---
 
-## Phase 11 — Forward Testing
+## Phase 11 — Forward Testing ✅ SUBSTANTIALLY COMPLETE (this session)
 
 - **Objectives:** Continuous, unattended paper-trading validation against live data before Live promotion.
 - **Deliverables:**
-  - Forward-Test Runner (scheduler-driven), reusing the full pipeline with `SimulatedExecutionAdapter` fed live data.
-  - Promotion policy engine: minimum duration + performance thresholds + risk-limit compliance gating Live eligibility.
-- **Dependencies:** Phases 6, 7, 10.
-- **Acceptance Criteria:** A strategy cannot be flagged Live-eligible until it has satisfied the configured Forward-Test policy; policy violations are visible in the dashboard and audit log.
-- **Estimated Effort:** 2 weeks.
+  - [x] Forward-Test Runner (`ForwardTestRunner`, `backend/app/forward_testing/runner.py`), reusing the full existing pipeline (`DecisionPipeline` → `RiskEngine` → `DemoExecutionEngine`/`DemoAccountService`) fed real-time-polled market data via the existing `MarketPoller`/`ExchangeReadOnlyClient` — no parallel decision system, no `SimulatedExecutionAdapter` reimplementation (the existing `DemoExecutionEngine` already *is* that adapter).
+  - [x] DB-persisted, restart-recoverable session state (`ForwardTestSession`, `app/forward_testing/recovery.py`) — the one genuine gap the Decision Pipeline's own `TradingOrchestrator` had (`docs/autonomous-demo.md` §16).
+  - [x] Rolling metrics (24h/7d/30d/all, market/strategy/regime-scoped, sample-size-aware), reconciliation (decision→order→fill→position→wallet cross-check, auto-halt on CRITICAL), drift detection (win-rate/loss-streak/drawdown-based, auto-halt on severe degradation), forward-vs-backtest divergence flagging.
+  - [x] A new, minimal Readiness Engine (`backend/app/readiness/`) consuming real forward-test evidence — 11 gates, every one `INSUFFICIENT_EVIDENCE` rather than a fabricated `PASS` when its evidence doesn't exist. **Not** part of the codebase before this session — see `DECISIONS.md` ADR-034.
+  - [ ] Promotion policy engine (minimum duration + performance thresholds + risk-limit compliance auto-gating Live eligibility) — **not built**. Readiness *evidence* exists per-gate; an automated "this strategy is now Live-eligible" decision/workflow does not, and per `CLAUDE.md`'s explicit "do not claim profitability" instruction and this phase's own DEMO-ONLY mandate, was deliberately left as a human-reviewed judgment call rather than an automated gate — see `docs/forward-testing.md` §16.
+  - [x] `/forward-testing` + `/forward-testing/[id]` dashboard — verified against a real running session in a real browser this session.
+- **Dependencies:** Phases 6, 7, 10 — all present on this session's base branch (`origin/claude/phase-10-demo-trading-bsja1q`, not either of the two mislabeled "Phase 11"/"Phase 12" sibling branches — see `DECISIONS.md` ADR-034 for why those were deliberately not merged in).
+- **Acceptance Criteria:** Met for evidence generation and dashboard visibility (every readiness gate's status and reasoning is visible via API and dashboard); **not** met for "a strategy cannot be flagged Live-eligible until..." specifically, since no automated promotion/flagging workflow exists — that remains explicit future work, gated behind Phase 12 (Live Trading) not existing yet regardless.
+- **Estimated Effort:** 2 weeks — actual: this session. Full design: `docs/forward-testing.md`.
 
 ---
 
