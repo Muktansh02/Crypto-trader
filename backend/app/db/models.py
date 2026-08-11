@@ -1021,6 +1021,11 @@ class Experiment(Base):
     status: Mapped[str] = mapped_column(String(30), default="PENDING")
     git_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
     software_version: Mapped[str] = mapped_column(String(20), default="v1")
+    # Denormalized copy of `config["strategy"]["strategy_id"]` (Phase 12) —
+    # indexed so the Readiness Engine / forward-test-evidence bridge can find
+    # experiments backing a given strategy without a cross-DB-backend JSON
+    # path query. Never the source of truth — `config` is.
+    strategy_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
@@ -1177,3 +1182,52 @@ class ExperimentArtifact(Base):
     )
 
     __table_args__ = (Index("ix_experiment_artifacts_experiment_id", "experiment_id"),)
+
+
+# --- Phase 12 — Strategy Candidate / Human-Approval Workflow ---------------
+#
+# The *only* permitted path from a research result to something a demo bot
+# could actually run (task spec §"Research -> Demo"): Research result ->
+# Candidate -> Human Review -> Explicit Approval -> Versioned demo
+# configuration. Nothing in `app/research/` ever sets `status =
+# APPROVED_FOR_DEMO` itself — see `app/research/candidates.py` and
+# `tests/security/test_research_isolation.py::test_no_automatic_promotion`.
+
+
+class StrategyCandidate(Base, TimestampMixin):
+    """A configuration that *may* be promoted for demo use — never
+    automatically. One candidate references exactly one backing
+    `Experiment`; a strategy can have many candidates over time (one per
+    review round)."""
+
+    __tablename__ = "strategy_candidates"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    experiment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("experiments.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # RESEARCH|CANDIDATE|REVIEW_REQUIRED|REJECTED|APPROVED_FOR_DEMO|DEPRECATED
+    status: Mapped[str] = mapped_column(String(30), default="RESEARCH", nullable=False)
+    # Immutable copy of the backing experiment's config at candidate-creation
+    # time — a later edit to the experiment (there isn't one; experiments
+    # are immutable too) or a newer experiment for the same strategy never
+    # silently changes what this candidate actually represents.
+    config_snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Ablation/baseline/regime/robustness findings backing this candidate —
+    # a snapshot of the evidence a reviewer saw, not a live query, so the
+    # review record stays meaningful even after newer experiments run.
+    evidence_summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+
+    __table_args__ = (
+        Index("ix_strategy_candidates_experiment_id", "experiment_id"),
+        Index("ix_strategy_candidates_user_status", "user_id", "status"),
+    )

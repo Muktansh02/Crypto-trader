@@ -37,6 +37,7 @@ from app.research.data_quality import (
 )
 from app.research.metrics_ext import ExtendedMetrics, compute_extended_metrics
 from app.research.monte_carlo import MonteCarloResult, run_monte_carlo
+from app.research.overfitting import TrainValTestResult, run_train_validation_test
 from app.research.report import ExperimentReport
 from app.research.sensitivity import SensitivityResult, run_sensitivity
 from app.research.walk_forward import WalkForwardResult, run_walk_forward
@@ -71,6 +72,7 @@ class ExperimentRunOutcome:
     monte_carlo: MonteCarloResult | None
     bootstrap: BootstrapResult | None
     warnings: list[ResearchWarning]
+    train_val_test: TrainValTestResult | None = None
 
 
 class ExperimentSecurityError(Exception):
@@ -104,6 +106,7 @@ def _execute_synchronously(
     list[ResearchWarning],
     ExtendedMetrics,
     DataQualityReport,
+    TrainValTestResult | None,
 ]:
     _assert_experiment_is_safe(config)
 
@@ -134,6 +137,11 @@ def _execute_synchronously(
     )
     sensitivity = (
         run_sensitivity(config, primary_variant, candles) if config.sensitivity.enabled else None
+    )
+    train_val_test = (
+        run_train_validation_test(config, primary_variant, candles)
+        if config.overfitting_check.enabled
+        else None
     )
 
     # Reuse the primary variant's already-computed trades from the ablation
@@ -174,6 +182,8 @@ def _execute_synchronously(
         regimes_observed=regimes_observed,
         parameter_count=len(config.strategy.parameters),
         experiment_count_this_session=experiment_count_this_session,
+        train_val_test=train_val_test,
+        attribution=attribution,
     )
 
     return (
@@ -186,6 +196,7 @@ def _execute_synchronously(
         warnings,
         primary_metrics,
         data_quality,
+        train_val_test,
     )
 
 
@@ -216,6 +227,7 @@ class ResearchService:
             warnings,
             primary_metrics,
             data_quality,
+            train_val_test,
         ) = await asyncio.to_thread(
             _execute_synchronously, config, candles, experiment_count_this_session=session_count
         )
@@ -252,6 +264,7 @@ class ResearchService:
             dataset_version_id=dataset_row.id,
             git_commit=git_commit,
             software_version=config.software_version,
+            strategy_id=config.strategy.strategy_id,
         )
         await session.flush()
 
@@ -293,6 +306,7 @@ class ResearchService:
                         _dec_to_float(variant_result.metrics.core.profit_factor),
                         None,
                     ),
+                    "llm_cost_usd": (variant_result.llm_cost_usd, "USD"),
                 },
             )
 
@@ -346,6 +360,7 @@ class ResearchService:
             monte_carlo=monte_carlo,
             bootstrap=bootstrap,
             warnings=warnings,
+            train_val_test=train_val_test,
         )
 
 

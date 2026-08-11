@@ -23,12 +23,18 @@ def run_variant_backtest(
     *,
     initial_capital: Decimal | None = None,
     backtest_id: str | None = None,
+    llm_cost_accumulator: list[float] | None = None,
 ) -> BacktestResult:
     """Runs exactly one (experiment config, ablation variant, candle set)
     combination through `BacktestRunner` — the same execution engine Demo
     Trading and ordinary backtests use (fees/slippage/spread/liquidity, no
-    separate "research mode" simulator)."""
-    components = build_pipeline_components(config, variant=variant)
+    separate "research mode" simulator). Pass `llm_cost_accumulator` (task
+    spec §"Cost Analysis") to collect this run's per-bar estimated LLM spend
+    without changing this function's return type for the other three
+    callers that don't need it."""
+    components = build_pipeline_components(
+        config, variant=variant, llm_cost_accumulator=llm_cost_accumulator
+    )
     on_bar = build_on_bar(components)
 
     fee_schedule = FeeSchedule(

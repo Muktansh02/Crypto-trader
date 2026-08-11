@@ -136,6 +136,18 @@ class MinimumSampleSpec(BaseModel):
     min_regimes_observed: int = 1
 
 
+class TrainValTestSpec(BaseModel):
+    """Task spec §"Train / Validation / Test Separation" /
+    "Overfitting Detection". Disabled by default (an extra 2 backtests per
+    experiment) — the walk-forward check already covers most of the
+    same ground for experiments that enable it."""
+
+    enabled: bool = False
+    train_frac: float = 0.6
+    validation_frac: float = 0.2
+    test_frac: float = 0.2
+
+
 class ExperimentConfig(BaseModel):
     """The full, immutable-once-started configuration for one experiment.
     Every field the task's "Experiment Matrix" section names is present
@@ -185,6 +197,7 @@ class ExperimentConfig(BaseModel):
     sensitivity: SensitivitySpec = Field(default_factory=SensitivitySpec)
     monte_carlo: MonteCarloSpec = Field(default_factory=MonteCarloSpec)
     minimum_sample: MinimumSampleSpec = Field(default_factory=MinimumSampleSpec)
+    overfitting_check: TrainValTestSpec = Field(default_factory=TrainValTestSpec)
 
     software_version: str = SOFTWARE_VERSION
 

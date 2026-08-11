@@ -37,6 +37,11 @@ class ComponentContribution:
     max_drawdown_pct_delta: float | None
     trade_count_delta: int | None
     is_attribution_not_causal_proof: bool = True
+    # Task spec §"Cost Analysis": additional estimated LLM spend `to_variant`
+    # incurred over `from_variant` — `None` when neither variant consults
+    # the LLM (this edge doesn't apply), `0.0` when both/neither actually
+    # called the (offline, free-by-default) provider.
+    llm_cost_usd_delta: float | None = None
 
     def summary(self) -> str:
         if self.return_pct_delta is None:
@@ -70,6 +75,11 @@ def compute_component_attribution(ablation: AblationResult) -> list[ComponentCon
             if to_result.num_trades is not None and from_result.num_trades is not None
             else None
         )
+        cost_delta = (
+            to_result.llm_cost_usd - from_result.llm_cost_usd
+            if component in ("llm", "forecast_and_llm")
+            else None
+        )
         contributions.append(
             ComponentContribution(
                 component=component,
@@ -79,6 +89,7 @@ def compute_component_attribution(ablation: AblationResult) -> list[ComponentCon
                 sharpe_delta=_delta(to_result, from_result, "sharpe_ratio"),
                 max_drawdown_pct_delta=_delta(to_result, from_result, "max_drawdown_pct"),
                 trade_count_delta=trade_delta,
+                llm_cost_usd_delta=cost_delta,
             )
         )
     return contributions

@@ -11,7 +11,26 @@ This file is a living status snapshot. Update it at the end of every work sessio
 
 Full detail in `ARCHITECTURE.md`. Summary: Python/FastAPI backend, React/Next.js/TypeScript frontend, PostgreSQL + TimescaleDB, Redis. Exchange-agnostic core via `ExchangeProvider`/`ExchangeReadOnlyClient` (read-only, no order-placement capability anywhere), CoinDCX as the first implementation, `MockExchangeProvider` for tests.
 
-## This Session's Contribution: Forward Testing / Paper Trading (`ROADMAP.md` Phase 11)
+## This Session's Contribution: Research Lab & Strategy Validation (external task label "Phase 12")
+
+**Repo state found at session start** (verified directly): two prior sessions had each branched independently from the Decision Pipeline trunk — `claude/phase-11-forward-testing-b1r7oj` (Forward Testing + a new Readiness Engine) and `claude/phase-11-research-lab-7kon2q` (the Research Lab, external label "Phase 11" — a same-numbered but unrelated task brief) — and neither was ever merged into the other. This session's task explicitly required a Research Lab that reuses the Decision Pipeline, Forward Testing, and Readiness Engine, and that provides evidence back to the Readiness Engine — impossible with the two branches still separate. See `DECISIONS.md` ADR-038 for the full reconciliation record.
+
+**Built this session:**
+
+1. **Merged the two branches onto one trunk.** Both shared a common ancestor and were purely additive relative to each other outside of a handful of integration points (`main.py` lifespan, `api/v1/router.py`, `db/models.py`, `frontend/src/lib/api.ts`, `frontend/src/app/layout.tsx`, a safety-endpoint allowlist test, and every root `.md` doc). Renamed the two genuine collisions rather than silently overwriting either side: the research-lab branch's Alembic migration `0004` → `0005` (chained after forward-testing's own `0004`), and its `DECISIONS.md` `ADR-032` → `ADR-037` (`ADR-032` was already taken on the forward-testing branch by an unrelated decision).
+2. **`StrategyCandidate` human-approval workflow** (`app/research/candidates.py`, `app/db/models.py`, migration `0006`) — the task's explicit "Research → Candidate → Human Review → Explicit Approval → Versioned demo configuration" path, which existed on neither source branch. A strict state machine (`RESEARCH → CANDIDATE → REVIEW_REQUIRED → REJECTED | APPROVED_FOR_DEMO → DEPRECATED`); `APPROVED_FOR_DEMO` is reachable through exactly one function (`approve_candidate`), which requires the candidate to be `REVIEW_REQUIRED`, a non-empty justification, and records the caller's authenticated identity. API at `/api/v1/research/candidates*`; a "Strategy Candidates" panel on the `/research` dashboard.
+3. **Readiness Integration** (task spec §"Readiness Integration") — a new 12th Readiness Engine gate, `research_validation` (`app/readiness/gates.py`), reading (never writing) completed Research Lab experiments for a forward-test session's strategy: `INSUFFICIENT_EVIDENCE` with no backing experiment, `FAIL` on any `CRITICAL` research warning, else `PASS`.
+4. **Forward Test Integration** (task spec §"Forward Test Integration") — `app/research/drift.py::pull_real_forward_metrics` now reads real, completed `ForwardTestSession` evidence for a strategy when it exists, and `compare_backtest_to_forward` prefers it over the walk-forward-window proxy that was the only option before this session.
+5. **Cost Analysis / LLM ablation** (task spec §"Cost Analysis"/"LLM Ablation") — `PipelineComponents.llm_cost_accumulator` threads each bar's `LLMDecisionContext.estimated_cost_usd` through to `VariantResult.llm_cost_usd` and `ComponentContribution.llm_cost_usd_delta`, feeding a new `LOW_INCREMENTAL_VALUE` warning when an LLM-including variant's return improvement is small relative to its cost.
+6. **Overfitting Detection, properly separated from Robustness** (task spec §"Overfitting Detection" vs §"Robustness") — a new train/validation/test generalization check (`app/research/overfitting.py`, opt-in via `ExperimentConfig.overfitting_check.enabled`) feeds a real `OVERFITTING` warning (train & validation excellent, test poor). The pre-existing sensitivity-driven "isolated profitable parameter value" finding — which previously *also* emitted `OVERFITTING`, conflating two different concepts — now emits `FRAGILE_PARAMETER_REGION` instead, matching the task spec's own separate "Robustness" section.
+7. **Regression** (task spec §"Regression") — `warnings_engine.py::check_regression`, run automatically inside `approve_candidate` against the strategy's previously approved candidate; surfaced to the reviewer, never blocking.
+8. **Multiple Testing Statistics** (task spec §"Multiple Testing Warning") — `GET /api/v1/research/stats`, shown on the dashboard, surfacing running totals (experiments/strategies/markets/configurations tested) beyond the existing per-run warning.
+9. **37 new backend tests** (unit: `test_overfitting.py`, `test_readiness_research_gate.py`, `test_critical_generalization.py`, new classes in `test_warnings_engine.py`; integration: `test_research_candidates.py`, `test_research_forward_test_integration.py`, a new ablation-cost test, an overfitting-wiring smoke test; security: candidate-workflow import-boundary scan, a static no-automatic-promotion AST proof, unauthenticated-candidate-endpoint 401 checks) — **1008 backend tests pass** (up from 971 immediately post-merge), 1 skipped (optional Chronos-Bolt dependency), plus one documented pre-existing flaky test under full-suite load (`test_starting_twice_raises`, sqlite lock contention — `DECISIONS.md` ADR-036, unrelated to this session's changes). `ruff`/`black`/`mypy` all clean. Frontend `next build`/`next lint`/`tsc --noEmit` all pass, including the new candidate UI.
+10. **Live-safety scan** (task spec §"Live Safety"): no occurrence of `LIVE_TRADING_ENABLED`/`withdraw`/`transfer`/`wallet-send`/`live order` anywhere in the new code beyond documentation comments reaffirming the boundary.
+
+**Deliberately not built** (see `docs/research-lab.md` §26): an automated Live-eligibility promotion-policy workflow on top of `APPROVED_FOR_DEMO` (that status still only changes what a human sees — nothing consumes it automatically), object storage, PDF export, per-trade regime tracking, an async job queue, infrastructure-cost tracking beyond LLM spend, and merging the still-separate production-infra branch (`claude/phase-12-production-deployment-dk5szx`) — out of scope for this task.
+
+## A Prior Session's Contribution: Forward Testing / Paper Trading (`ROADMAP.md` Phase 11)
 
 **Repo state found at session start** (verified directly, not assumed): the repository's phase branches remained fragmented past the Decision Pipeline session. `origin/claude/phase-10-demo-trading-bsja1q` has the real, tested Decision Pipeline/Orchestrator (`docs/autonomous-demo.md`) this phase depends on; two sibling branches carrying external "Phase 11"/"Phase 12" labels (a Research Lab/ablation package, and production-infra work) were never merged with it and don't correspond to this repo's own `ROADMAP.md` numbering for those phases. No `ReadinessEngine` and no `docs/decision-pipeline.md` exist on *any* branch, despite the task brief assuming both already existed. See `DECISIONS.md` ADR-034 for the full record.
 
@@ -26,7 +45,7 @@ Full detail in `ARCHITECTURE.md`. Summary: Python/FastAPI backend, React/Next.js
 - **Real bugs found and fixed via testing**: a Python-logging `extra={"message": ...}` key collision (`KeyError` on every alert), a naive-vs-aware datetime comparison crash in two places (sqlite doesn't persist tzinfo despite `DateTime(timezone=True)`), and a real sqlite (test/dev only) lock-contention/orphaned-connection issue under this module's real concurrent background loops (fixed: busy-timeout, deferred first-pass on two loops, and proper `await`-ing of test-side task cancellation — see `DECISIONS.md` ADR-036 for what else was tried and reverted).
 - **Deliberately not built**: automated Live-eligibility promotion-policy workflow, external alert delivery, per-session persisted LLM cost, PDF export, distributed session control. Full list: `docs/forward-testing.md` §16.
 
-## This Session's Second Contribution: Decision Pipeline / Autonomous Demo Trading Orchestrator
+## An Earlier Session's Contribution: Decision Pipeline / Autonomous Demo Trading Orchestrator
 
 After the branch consolidation below (this session's first contribution), the trunk had four independently-testable layers — Strategy Engine, Forecasting, Risk Engine, AI Advisory — reachable via their own APIs but not wired together. This session built:
 
@@ -37,7 +56,7 @@ After the branch consolidation below (this session's first contribution), the tr
 - **31 new tests** (unit: candle dedup, state machine, config validation; integration: Decision Pipeline end-to-end including a real BUY with bracket orders, orchestrator lifecycle; security: the safety proofs above). **All backend tests pass** — see Testing Status below.
 - **Deliberately not built**: no frontend dashboard, no WebSocket/SSE push, no external alerting, no multi-bot supervisor beyond a per-process registry, the two risk gates (`BasicDemoRiskGate`/`RiskEngine`) are still not unified, no experiment-immutability tracking. Full list: `docs/autonomous-demo.md` §16. The external task spec for this session was a much larger "Autonomous Demo Trading Orchestrator" (dashboard, multi-bot, alerting integrations, etc.); this implements `ROADMAP.md` Phase 10's own narrower, real acceptance criteria plus the safety-critical orchestration loop, not every item in that larger spec.
 
-## What A Prior Part Of This Session Found and Did (branch consolidation)
+## What An Earlier Session Found and Did (branch consolidation)
 
 This session started by re-reading `CLAUDE.md` and inspecting the actual repository state, and discovered it did not match this file's own prior narrative: **every phase since Phase 0 had been built on its own independent branch**, forked from the same Phase 0 (docs-only) commit, never merged into another — `phase-1-project-scaffold`, `core-domain-database` (Phase 2), `phase-3-auth-vault`, `phase-4-coindcx-integration`, `phase-5-demo-trading-engine` (built on top of phase-4), `phase-6-strategy-signals`, `phase-8-llm-market-intelligence`, and `phase-9-risk-engine`. Full record in `DECISIONS.md` ADR-020/ADR-030/ADR-031.
 
@@ -59,7 +78,7 @@ With explicit user direction from a prior session to consolidate the (then six) 
 6. **Built the Phase 8 (repo numbering)/"Phase 7" (external spec) Forecasting layer** on top of the consolidated trunk — see below.
 7. **This session: merged `phase-9-risk-engine` and `phase-8-llm-market-intelligence`** onto that trunk — see above and `DECISIONS.md` ADR-030/ADR-031. All nine originally-fragmented phase branches are now on one trunk.
 
-## Forecasting Layer (this session's primary deliverable)
+## Forecasting Layer (an earlier session's primary deliverable)
 
 Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecasting as an information source alongside the Strategy Engine, never a trade trigger. Full research and rationale in `docs/model-selection.md`; architecture decisions in `DECISIONS.md` ADR-026 through ADR-029.
 
@@ -75,7 +94,7 @@ Built `backend/app/forecasting/` — pre-trained, zero-shot time-series forecast
 
 138 of 600 backend tests are forecasting-specific (unit, integration, leakage, safety, reproducibility); 4 of 16 frontend tests cover the new `ForecastChart` component.
 
-## Research Lab (this session's deliverable — external task label "Phase 11")
+## Research Lab (a prior session's deliverable — external task label "Phase 11")
 
 Built `backend/app/research/` — a Quantitative Research & Evaluation Laboratory determining whether the platform (Strategy Engine, Forecasting, AI Advisory, Risk Engine) has measurable predictive/trading value, reusing every one of those components rather than duplicating any of them. Full design: `docs/research-lab.md`; merge/design record: `DECISIONS.md` ADR-032.
 
@@ -114,7 +133,7 @@ Confirm with the user before choosing which to start.
 
 ## Database Status
 
-Alembic migrations `0001`-`0005` exist. `0004` adds the Forward Testing/Readiness schema: `forward_test_sessions`, `forward_test_decisions`, `forward_test_metrics_snapshots`, `forward_test_reconciliation_runs`, `forward_test_market_data_events`, `forward_test_alerts`, `readiness_evidence` — see `DATABASE.md` §3.4. `0005` adds the Research Lab schema: `dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`/`strategy_candidates` — see `DATABASE.md` §3.5. All five verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox). Portfolio state itself is unchanged — a forward-test session trades through its own `demo_accounts` row, same tables every other demo account uses.
+Alembic migrations `0001`-`0006` exist. `0004` adds the Forward Testing/Readiness schema: `forward_test_sessions`, `forward_test_decisions`, `forward_test_metrics_snapshots`, `forward_test_reconciliation_runs`, `forward_test_market_data_events`, `forward_test_alerts`, `readiness_evidence` — see `DATABASE.md` §3.4. `0005` adds the Research Lab schema: `dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts` — see `DATABASE.md` §3.5. `0006` (this session) adds an indexed `experiments.strategy_id` column and the `strategy_candidates` table. All six verified against sqlite (upgrade/downgrade/upgrade round-trip); none has been run against a real Postgres+TimescaleDB instance (none available in the sandbox). Portfolio state itself is unchanged — a forward-test session trades through its own `demo_accounts` row, same tables every other demo account uses.
 
 ## API Status
 
@@ -126,7 +145,7 @@ CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.y
 
 ## Testing Status
 
-Backend test counts as of the two source branches before this session's merge: 917/917 (Forward Testing/Readiness branch: 891 pre-existing trunk + 35 new, 1 skipped optional Chronos-Bolt dependency) and 911/911 (Research Lab branch: 600 pre-merge trunk + 124 Risk Engine + 141 AI Advisory + Research Lab's own suite). This session's merge + `StrategyCandidate`/evidence-integration work updates these counts — see the "Validation" entry in `CHANGELOG.md` for the final combined total. `ruff check`, `black --check`, and `mypy app` all clean on both source branches individually. Frontend: `next lint`, `tsc --noEmit`, and `next build` passed on both source branches. See `TESTING.md` for exact commands.
+**Backend: 1008/1008 tests pass** (971 immediately post-merge — 891 Forward Testing/Readiness trunk + a net 80 from the Research Lab merge — plus 37 new this session for the `StrategyCandidate`/readiness/forward-test/cost/overfitting work), 1 skipped (optional Chronos-Bolt dependency not installed). One pre-existing test (`test_starting_twice_raises`) is documented-flaky under full-suite sqlite lock contention (`DECISIONS.md` ADR-036) — passes in isolation and on most full-suite runs; unrelated to this session's changes. `ruff check`, `black --check`, and `mypy app` all clean. Frontend: `next lint`, `tsc --noEmit`, and `next build` all pass, including the new "Strategy Candidates" dashboard panel and "Mark as candidate" experiment-detail action. See `TESTING.md` for exact commands and the full new-test breakdown.
 
 ## Current Blockers
 

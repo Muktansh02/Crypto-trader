@@ -24,6 +24,7 @@ from app.db.models import (
     ExperimentRun,
     ExperimentTrade,
     ExperimentWarning,
+    StrategyCandidate,
 )
 
 
@@ -93,6 +94,7 @@ async def create_experiment(
     dataset_version_id: uuid.UUID | None,
     git_commit: str | None,
     software_version: str,
+    strategy_id: str | None = None,
 ) -> Experiment:
     row = Experiment(
         id=uuid.uuid4(),
@@ -107,10 +109,46 @@ async def create_experiment(
         status="RUNNING",
         git_commit=git_commit,
         software_version=software_version,
+        strategy_id=strategy_id,
         started_at=_utcnow(),
     )
     session.add(row)
     return row
+
+
+async def list_completed_experiments_for_strategy(
+    session: AsyncSession, *, strategy_id: str, limit: int = 20
+) -> list[Experiment]:
+    """Read-only lookup used by the Readiness Engine / forward-test-evidence
+    bridge (task spec §"Readiness Integration"/"Forward Test Integration") —
+    never written to by anything outside `run_experiment` above."""
+    result = await session.execute(
+        select(Experiment)
+        .where(Experiment.strategy_id == strategy_id, Experiment.status == "COMPLETED")
+        .order_by(Experiment.completed_at.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def multiple_testing_stats(session: AsyncSession, user_id: uuid.UUID) -> dict:
+    """Task spec §"Multiple Testing Warning": track the number of
+    experiments/strategies/markets/configurations tested so a reviewer can
+    judge selection-bias risk — never computed from a sample of one."""
+    rows = await list_experiments(session, user_id, limit=10_000)
+    strategies = {r.strategy_id for r in rows if r.strategy_id}
+    markets: set[str] = set()
+    fingerprints: set[str] = set()
+    for r in rows:
+        fingerprints.add(r.config_fingerprint)
+        universe = (r.config or {}).get("market_universe") or []
+        markets.update(universe)
+    return {
+        "experiment_count": len(rows),
+        "distinct_strategy_count": len(strategies),
+        "distinct_market_count": len(markets),
+        "distinct_configuration_count": len(fingerprints),
+    }
 
 
 async def finalize_experiment(session: AsyncSession, row: Experiment, *, status: str) -> None:
@@ -335,3 +373,82 @@ async def get_latest_artifact(
         .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+# --- Strategy Candidates (task spec §"Strategy Candidate"/"Human Approval") -
+
+
+async def create_candidate(
+    session: AsyncSession,
+    *,
+    experiment_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    config_snapshot: dict,
+    evidence_summary: dict,
+) -> StrategyCandidate:
+    row = StrategyCandidate(
+        id=uuid.uuid4(),
+        experiment_id=experiment_id,
+        user_id=user_id,
+        name=name,
+        status="RESEARCH",
+        config_snapshot=config_snapshot,
+        evidence_summary=evidence_summary,
+    )
+    session.add(row)
+    return row
+
+
+async def get_candidate(session: AsyncSession, candidate_id: uuid.UUID) -> StrategyCandidate | None:
+    return await session.get(StrategyCandidate, candidate_id)
+
+
+async def list_candidates(
+    session: AsyncSession, user_id: uuid.UUID, *, status: str | None = None, limit: int = 100
+) -> list[StrategyCandidate]:
+    stmt = (
+        select(StrategyCandidate)
+        .where(StrategyCandidate.user_id == user_id)
+        .order_by(StrategyCandidate.created_at.desc())
+        .limit(limit)
+    )
+    if status is not None:
+        stmt = stmt.where(StrategyCandidate.status == status)
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def latest_approved_candidate_for_strategy(
+    session: AsyncSession, *, strategy_id: str
+) -> StrategyCandidate | None:
+    """The current demo-approved version for a strategy, if any — used by
+    the regression check (task spec §"Regression": "Compare a candidate
+    against the previous approved demo version.")."""
+    result = await session.execute(
+        select(StrategyCandidate)
+        .join(Experiment, StrategyCandidate.experiment_id == Experiment.id)
+        .where(
+            Experiment.strategy_id == strategy_id,
+            StrategyCandidate.status == "APPROVED_FOR_DEMO",
+        )
+        .order_by(StrategyCandidate.reviewed_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def transition_candidate(
+    session: AsyncSession,
+    row: StrategyCandidate,
+    *,
+    status: str,
+    reviewed_by: uuid.UUID | None = None,
+    review_notes: str | None = None,
+) -> None:
+    row.status = status
+    if reviewed_by is not None:
+        row.reviewed_by = reviewed_by
+        row.reviewed_at = _utcnow()
+    if review_notes is not None:
+        row.review_notes = review_notes

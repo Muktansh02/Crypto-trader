@@ -21,6 +21,7 @@ from app.readiness.gates import (
     gate_performance_stability,
     gate_recovery,
     gate_regime_coverage,
+    gate_research_validation,
     gate_risk_violations,
     gate_sample_size,
 )
@@ -53,6 +54,7 @@ class ReadinessEngine:
             gate_performance_stability(evidence, minimum_sample_size=minimum_sample_size),
             gate_regime_coverage(evidence),
             gate_cost(evidence),
+            gate_research_validation(evidence),
         ]
 
         if persist:

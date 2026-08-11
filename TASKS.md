@@ -109,9 +109,9 @@ Built under a task-supplied "Phase 9" label that does not match this file's phas
 - [ ] Risk Dashboard / Risk Rule Inspector / Rejected Trade Explorer frontend (needs Phase 14)
 - [ ] Continuously-monitored trailing-stop updater tied to live price ticks (needs Phase 11)
 
-## Quantitative Research & Evaluation Laboratory (standalone, cross-cutting — external label "Phase 11", see `docs/research-lab.md`, `DECISIONS.md` ADR-032)
+## Quantitative Research & Evaluation Laboratory (cross-cutting — external label "Phase 11" originally, "Phase 12" this session, see `docs/research-lab.md`, `DECISIONS.md` ADR-032, ADR-037, ADR-038)
 
-Built this session. Does not correspond to any single `ROADMAP.md` phase — it is a research/evaluation harness over Phases 4 (Strategy Engine)/5 (Risk Engine)/7 (Backtesting)/8 (Forecasting)/9 (AI Advisory), reusing all of them rather than duplicating any of them.
+Built across two prior sessions, reconciled onto one trunk and extended this session. Does not correspond to any single `ROADMAP.md` phase — it is a research/evaluation harness over Phases 4 (Strategy Engine)/5 (Risk Engine)/7 (Backtesting)/8 (Forecasting)/9 (AI Advisory)/11 (Forward Testing/Readiness), reusing all of them rather than duplicating any of them.
 
 - [x] `ExperimentConfig` (YAML-driven, `experiments/*.yaml`), structural >100%-capital-deployment ceiling, reproducibility fingerprint
 - [x] Chronological temporal splitting (train/validation/test) + expanding/rolling walk-forward window generation and evaluation
@@ -122,27 +122,34 @@ Built this session. Does not correspond to any single `ROADMAP.md` phase — it 
 - [x] Full Risk Engine integration for variant F (per-run `RiskEngine` instance, `update_equity`/`record_exit` wired per bar/closed trade)
 - [x] Extended metrics: drawdown episodes, tail risk (VaR/ES approximation), trade distribution, profit-concentration fragility flag, exposure/turnover
 - [x] Monte Carlo (seeded trade resampling, drawdown distribution, risk-of-ruin) + bootstrap (percentile confidence intervals)
-- [x] Parameter sensitivity sweep with isolated-peak `HIGH_OVERFITTING_RISK` flag — never auto-optimizes
-- [x] Research warnings engine (leakage/insufficient-sample/overfitting/survivorship-bias/parameter-count/poor-OOS/backtest-forward-divergence/profit-concentration/multiple-testing) — collected, never hidden
+- [x] Parameter sensitivity sweep with isolated-peak flag — now emits `FRAGILE_PARAMETER_REGION` (renamed this session, was `OVERFITTING`) — never auto-optimizes
+- [x] Research warnings engine (leakage/insufficient-sample/overfitting/survivorship-bias/parameter-count/poor-OOS/backtest-forward-divergence/profit-concentration/multiple-testing, plus this session's `FRAGILE_PARAMETER_REGION`/`LOW_INCREMENTAL_VALUE`/`REGRESSION`) — collected, never hidden
 - [x] Risk-adjusted ranking (never by return alone, transparent criteria)
 - [x] Report generator (JSON/CSV/HTML) with a language-discipline regression guard
-- [x] Backtest/forward-test divergence check using the most recent walk-forward window as an explicitly-labeled proxy (no live Forward-Test Runner exists yet)
-- [x] DB-backed experiment registry (`dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`, migration `0004`, sqlite round-trip verified)
-- [x] API (`/api/v1/research/*`, authenticated, mounted via the standard `api_router`)
-- [x] CLI (`python -m app.research.cli`: run-backtest/run-walk-forward/run-experiment/compare-experiments/generate-report/analyze-forward-test/run-sensitivity/run-monte-carlo)
+- [x] Backtest/forward-test divergence check — now prefers real, completed `ForwardTestSession` evidence when it exists for the strategy (this session, `drift.py::pull_real_forward_metrics`), falling back to the walk-forward-window proxy only when it doesn't
+- [x] DB-backed experiment registry (`dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`, migration `0005`; `strategy_candidates` + indexed `experiments.strategy_id`, migration `0006`, this session; sqlite round-trip verified)
+- [x] API (`/api/v1/research/*`, authenticated, mounted via the standard `api_router`) — plus this session's `/stats` and `/candidates*` endpoints
+- [x] CLI (`python -m app.research.cli`: run-backtest/run-walk-forward/run-experiment/compare-experiments/generate-report/analyze-forward-test/run-sensitivity/run-monte-carlo) — `analyze-forward-test` now resolves real forward-test evidence automatically (this session)
 - [x] 4 version-controlled experiment configs (`experiments/*.yaml`)
-- [x] Minimal dashboard (`/research`, `/research/[id]`)
-- [x] Import-boundary security guard + CRITICAL SAFETY TEST (`tests/security/test_research_isolation.py`)
+- [x] Dashboard (`/research`, `/research/[id]`) — plus this session's "Strategy Candidates" panel and "Mark as candidate" action
+- [x] Import-boundary security guard + CRITICAL SAFETY TEST (`tests/security/test_research_isolation.py`) — extended this session with a candidate-workflow import scan, a static no-automatic-promotion AST proof, and unauthenticated-endpoint checks
 - [x] CRITICAL leakage/backtest/fee/slippage/drawdown/reproducibility tests (`tests/integration/test_research_critical.py`, `tests/unit/research/test_metrics_ext.py`) — all pass
-- [x] Full-ablation-ladder smoke test (`tests/integration/test_research_ablation_smoke.py`) — caught and fixed 4 real integration bugs (on_bar hook not wired to the runner; `as_of` read from an unset optional field; nonexistent `FeatureSet.atr_pct` reference; `ForecastAwareStrategy` wrapper never initialized) before commit
+- [x] Full-ablation-ladder smoke test (`tests/integration/test_research_ablation_smoke.py`) — caught and fixed 4 real integration bugs (on_bar hook not wired to the runner; `as_of` read from an unset optional field; nonexistent `FeatureSet.atr_pct` reference; `ForecastAwareStrategy` wrapper never initialized) before commit; extended this session with an LLM-cost-tracking assertion
 - [x] DB-backed API round-trip test (`tests/integration/test_research_api.py`)
-- [x] 911/911 backend tests pass; `ruff`/`black`/`mypy` clean; frontend `next build`/`lint`/`tsc`/`vitest` pass
-- [ ] No frontend unit tests for the two new pages (covered by the backend API integration test instead) — future session should add component tests matching `ForecastChart.test.tsx`
+- [x] `StrategyCandidate` human-approval workflow (this session) — `RESEARCH → CANDIDATE → REVIEW_REQUIRED → REJECTED | APPROVED_FOR_DEMO → DEPRECATED`; `APPROVED_FOR_DEMO` reachable through exactly one function requiring auth + non-empty justification; task-spec-named NO-AUTOMATIC-PROMOTION TEST passes
+- [x] Readiness Integration (this session) — new `research_validation` gate, 12th gate `ReadinessEngine.evaluate()` runs
+- [x] Cost Analysis / LLM ablation cost tracking (this session) — `VariantResult.llm_cost_usd`, `ComponentContribution.llm_cost_usd_delta`, `LOW_INCREMENTAL_VALUE` warning; task-spec-named ABLATION TEST passes
+- [x] Overfitting Detection via train/validation/test generalization check (this session) — `app/research/overfitting.py`, opt-in; task-spec-named OVERFITTING TEST and CRITICAL TEST both pass
+- [x] Multiple Testing Statistics endpoint (this session) — `GET /api/v1/research/stats`
+- [x] 1008/1008 backend tests pass (37 new this session); `ruff`/`black`/`mypy` clean; frontend `next build`/`lint`/`tsc` pass
+- [ ] No frontend unit tests for the research pages (covered by the backend API integration tests instead) — future session should add component tests matching `ForecastChart.test.tsx`
 - [ ] No async job queue for experiment runs (synchronous, matching `POST /api/v1/backtests`'s existing convention) — same open Celery-vs-Arq question as elsewhere
 - [ ] No object storage for reports (stored inline in Postgres) — revisit if report sizes become a real problem
 - [ ] No parameter-heatmap visualization or Monte-Carlo-distribution chart in the dashboard — data is available via the API for a future richer pass
 - [ ] No per-trade regime tracking — `minimum_sample.min_regimes_observed` conservatively reported as 1 rather than computed
-- [x] Update `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md` (ADR-032); new `docs/research-lab.md`
+- [ ] No automated Live-eligibility promotion-policy workflow on top of `APPROVED_FOR_DEMO` — still human-visible only, nothing consumes it automatically (deliberate, see `docs/research-lab.md` §26)
+- [ ] Production-infra branch (`claude/phase-12-production-deployment-dk5szx`) still not merged onto this trunk — out of scope for this session's task
+- [x] Update `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md` (ADR-032, ADR-037, ADR-038); `docs/research-lab.md` (§19–§26, this session)
 
 ## Phase 3 — Market Data & Storage ✅ DONE (this session)
 

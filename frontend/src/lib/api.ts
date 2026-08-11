@@ -868,3 +868,77 @@ export async function compareExperiments(
     body: JSON.stringify({ experiment_ids: experimentIds }),
   });
 }
+
+export interface MultipleTestingStats {
+  experiment_count: number;
+  distinct_strategy_count: number;
+  distinct_market_count: number;
+  distinct_configuration_count: number;
+}
+
+export async function getMultipleTestingStats(): Promise<MultipleTestingStats> {
+  return request("/research/stats");
+}
+
+// --- Strategy Candidates (task spec §"Strategy Candidate"/"Human Approval") ---
+// The only path from a research result to demo eligibility: Research ->
+// Candidate -> Human Review -> Explicit Approval. Nothing here can start a
+// bot, place an order, or auto-promote a candidate.
+
+export type StrategyCandidateStatus =
+  | "RESEARCH"
+  | "CANDIDATE"
+  | "REVIEW_REQUIRED"
+  | "REJECTED"
+  | "APPROVED_FOR_DEMO"
+  | "DEPRECATED";
+
+export interface StrategyCandidateSummary {
+  id: string;
+  experiment_id: string;
+  name: string;
+  status: StrategyCandidateStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function listCandidates(
+  status?: StrategyCandidateStatus
+): Promise<{ candidates: StrategyCandidateSummary[] }> {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request(`/research/candidates${suffix}`);
+}
+
+export async function createCandidate(
+  experimentId: string,
+  name: string
+): Promise<StrategyCandidateSummary> {
+  return request("/research/candidates", {
+    method: "POST",
+    body: JSON.stringify({ experiment_id: experimentId, name }),
+  });
+}
+
+export async function transitionCandidate(
+  candidateId: string,
+  newStatus: StrategyCandidateStatus,
+  notes = ""
+): Promise<StrategyCandidateSummary> {
+  return request(`/research/candidates/${candidateId}/transition`, {
+    method: "POST",
+    body: JSON.stringify({ status: newStatus, notes }),
+  });
+}
+
+export async function approveCandidate(
+  candidateId: string,
+  justification: string
+): Promise<StrategyCandidateSummary & { regression_warnings: ResearchWarningRow[] }> {
+  return request(`/research/candidates/${candidateId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ justification }),
+  });
+}

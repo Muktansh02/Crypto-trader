@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import demo_repository as demo_repo
 from app.db import forward_test_repository as ft_repo
+from app.db import research_repository as research_repo
 from app.db.models import (
     Backtest,
     DemoTrade,
+    Experiment,
     ForwardTestAlert,
     ForwardTestDecision,
     ForwardTestMarketDataEvent,
@@ -36,6 +38,15 @@ class ForwardTestEvidence:
     alerts: list[ForwardTestAlert] = field(default_factory=list)
     metrics_snapshots: list[ForwardTestMetricsSnapshot] = field(default_factory=list)
     baseline_backtest: Backtest | None = None
+    # Task spec §"Readiness Integration": "The Research Lab must provide
+    # evidence to the Readiness Engine." Read-only — completed `Experiment`
+    # rows (`app.db.research_repository`, never mutated here) whose
+    # `strategy_id` matches one of this session's `strategy_ids`, plus a
+    # count of CRITICAL-severity research warnings recorded against them
+    # (overfitting, poor out-of-sample performance, fragile parameter
+    # region, etc.) — never fabricated when no matching experiment exists.
+    research_experiments: list[Experiment] = field(default_factory=list)
+    research_critical_warning_count: int = 0
 
 
 class ForwardTestEvidenceProvider:
@@ -59,6 +70,21 @@ class ForwardTestEvidenceProvider:
         if row.baseline_backtest_id is not None:
             baseline_backtest = await demo_repo.get_backtest(session, row.baseline_backtest_id)
 
+        research_experiments: list[Experiment] = []
+        seen_experiment_ids: set = set()
+        for strategy_id in row.strategy_ids or []:
+            for experiment in await research_repo.list_completed_experiments_for_strategy(
+                session, strategy_id=strategy_id
+            ):
+                if experiment.id not in seen_experiment_ids:
+                    seen_experiment_ids.add(experiment.id)
+                    research_experiments.append(experiment)
+
+        research_critical_warning_count = 0
+        for experiment in research_experiments:
+            warnings = await research_repo.list_warnings(session, experiment.id)
+            research_critical_warning_count += sum(1 for w in warnings if w.severity == "CRITICAL")
+
         return ForwardTestEvidence(
             session=row,
             decisions=decisions,
@@ -68,4 +94,6 @@ class ForwardTestEvidenceProvider:
             alerts=alerts,
             metrics_snapshots=metrics_snapshots,
             baseline_backtest=baseline_backtest,
+            research_experiments=research_experiments,
+            research_critical_warning_count=research_critical_warning_count,
         )

@@ -304,6 +304,40 @@ def gate_regime_coverage(evidence: ForwardTestEvidence) -> GateResult:
     )
 
 
+def gate_research_validation(evidence: ForwardTestEvidence) -> GateResult:
+    """Task spec §"Readiness Integration": the Research Lab provides
+    ablation/baseline/walk-forward/robustness evidence to this Readiness
+    Engine. `INSUFFICIENT_EVIDENCE` when no completed experiment backs this
+    session's strategy — never a fabricated PASS. `FAIL` when a backing
+    experiment carries a CRITICAL research warning (overfitting, fragile
+    parameter region, poor out-of-sample performance, ...); otherwise
+    `PASS`. This gate is read-only research evidence — it cannot itself
+    change any session/order/candidate state."""
+    if not evidence.research_experiments:
+        return _result(
+            "research_validation",
+            GateStatus.INSUFFICIENT_EVIDENCE,
+            session_id=evidence.session.id,
+            method="no completed Research Lab experiment found for this session's strategy_ids",
+            detail={"strategy_ids": evidence.session.strategy_ids},
+        )
+    status = GateStatus.FAIL if evidence.research_critical_warning_count > 0 else GateStatus.PASS
+    return _result(
+        "research_validation",
+        status,
+        session_id=evidence.session.id,
+        method=(
+            "FAIL if any backing completed experiment carries a CRITICAL research warning "
+            "(overfitting/fragile-parameter-region/poor-out-of-sample-performance/...); else PASS"
+        ),
+        detail={
+            "backing_experiment_count": len(evidence.research_experiments),
+            "critical_warning_count": evidence.research_critical_warning_count,
+            "experiment_ids": [e.experiment_id for e in evidence.research_experiments],
+        },
+    )
+
+
 def gate_cost(evidence: ForwardTestEvidence) -> GateResult:
     """No LLM cost/spend is currently persisted per session (`BudgetGuard`
     is in-process, per-`LLMIntelligenceEngine`-instance only — see
@@ -334,4 +368,5 @@ ALL_GATE_IDS: tuple[str, ...] = (
     "performance_stability",
     "regime_coverage",
     "cost",
+    "research_validation",
 )

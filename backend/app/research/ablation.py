@@ -26,6 +26,9 @@ class VariantResult:
     num_trades: int
     trades: list[TradeJournalEntry] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # Task spec §"Cost Analysis": total estimated LLM spend for this
+    # variant's run — 0.0 for variants that never consult the LLM (A/B/C).
+    llm_cost_usd: float = 0.0
 
 
 @dataclass
@@ -40,7 +43,10 @@ class AblationResult:
 def run_ablation(config: ExperimentConfig, candles: list[Candle]) -> AblationResult:
     result = AblationResult(experiment_id=config.experiment_id)
     for variant in config.variants:
-        bt_result = run_variant_backtest(config, variant, candles)
+        llm_cost_accumulator: list[float] = []
+        bt_result = run_variant_backtest(
+            config, variant, candles, llm_cost_accumulator=llm_cost_accumulator
+        )
         ext_metrics = compute_extended_metrics(
             equity_curve=bt_result.equity_curve,
             trades=bt_result.trades,
@@ -55,5 +61,6 @@ def run_ablation(config: ExperimentConfig, candles: list[Candle]) -> AblationRes
             num_trades=len(bt_result.trades),
             trades=list(bt_result.trades),
             warnings=list(bt_result.warnings),
+            llm_cost_usd=sum(llm_cost_accumulator),
         )
     return result

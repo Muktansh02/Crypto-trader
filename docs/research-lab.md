@@ -1,9 +1,11 @@
 # Research Lab — Quantitative Research & Evaluation Laboratory
 
-Status: **implemented this session** (external task label "Phase 11" — see
-`DECISIONS.md` ADR-032 for why this doesn't map 1:1 onto any single
-`ROADMAP.md` phase). Code: `backend/app/research/`, `backend/app/db/models.py`
-(§ Phase 11 tables), `backend/app/db/research_repository.py`,
+Status: **implemented across two sessions and reconciled onto one trunk in a
+third** (external task label "Phase 11" when first built, "Phase 12" for the
+strategy-validation/reconciliation session — see `DECISIONS.md` ADR-032,
+ADR-037, ADR-038 for why this doesn't map 1:1 onto any single `ROADMAP.md`
+phase). Code: `backend/app/research/`, `backend/app/db/models.py` (§ Phase
+12 tables), `backend/app/db/research_repository.py`,
 `backend/app/api/v1/research_routes.py` (mounted at `/api/v1/research`),
 `backend/app/research/cli.py`, `experiments/*.yaml`,
 `frontend/src/app/research/`.
@@ -11,6 +13,19 @@ Status: **implemented this session** (external task label "Phase 11" — see
 **This document presents methodology, not results.** Nothing in this
 document, the code, or any generated report should be read as a prediction
 or guarantee of future trading performance — see §12 "Language Discipline".
+
+**Phase 12 additions (this session)**, on top of the original Research Lab:
+a `StrategyCandidate` human-approval workflow (§19), a Readiness Engine
+integration providing research evidence to `app/readiness/` (§20), a real
+Forward-Test evidence preference in `drift.py` over the walk-forward proxy
+(§21), LLM cost tracking through the ablation/attribution pipeline feeding a
+new `LOW_INCREMENTAL_VALUE` warning (§22), a train/validation/test
+generalization check feeding a real `OVERFITTING` warning distinct from the
+existing sensitivity-driven `FRAGILE_PARAMETER_REGION` flag (§23), a
+`REGRESSION` check against the previously approved candidate (§24), and a
+multiple-testing statistics endpoint (§25). See `CHANGELOG.md` and
+`DECISIONS.md` ADR-038 for the full record, including the branch
+reconciliation this required.
 
 ---
 
@@ -207,26 +222,31 @@ and persisted (`experiment_warnings` table), never silently dropped:
 `DATA_LEAKAGE`, `INSUFFICIENT_SAMPLE`, `OVERFITTING`, `SURVIVORSHIP_BIAS`,
 `LOOK_AHEAD_BIAS`, `HIGH_PARAMETER_COUNT`, `POOR_OUT_OF_SAMPLE_PERFORMANCE`,
 `BACKTEST_FORWARD_DIVERGENCE`, `PROFIT_CONCENTRATION`, `MULTIPLE_TESTING`,
-`PERFORMANCE_DRIFT`. Severity is `INFO`/`WARNING`/`CRITICAL`;
-`SURVIVORSHIP_BIAS` fires as a standing `INFO` disclosure on *every*
-experiment (see §11), and a `CRITICAL INSUFFICIENT_SAMPLE` sets the
-experiment's overall status to `INSUFFICIENT_SAMPLE` rather than
-`COMPLETED`.
+`PERFORMANCE_DRIFT`, and, new this session (Phase 12), `FRAGILE_PARAMETER_REGION`,
+`LOW_INCREMENTAL_VALUE`, `REGRESSION` — see §22–§24. Severity is
+`INFO`/`WARNING`/`CRITICAL`; `SURVIVORSHIP_BIAS` fires as a standing `INFO`
+disclosure on *every* experiment (see §11), and a `CRITICAL
+INSUFFICIENT_SAMPLE` sets the experiment's overall status to
+`INSUFFICIENT_SAMPLE` rather than `COMPLETED`. Note: the sensitivity-driven
+"profitable only at an isolated parameter value" finding is `FRAGILE_PARAMETER_REGION`
+(task spec §"Robustness"), not `OVERFITTING` — `OVERFITTING` (task spec
+§"Overfitting Detection") is reserved for the train/validation/test
+generalization check in §23, a genuinely distinct concept kept separate on
+purpose.
 
 ## 11. Known Bias / Limitations (documented, not silently assumed away)
 
 - **Survivorship bias**: this platform has no delisted/inactive-market
   tracking. Every experiment evaluates only currently-tracked markets —
   disclosed unconditionally via `check_survivorship_bias`, not detected.
-- **No live Forward-Test Runner** (`ROADMAP.md` Phase 11 in repo numbering
-  — not yet built): `app/research/drift.py` uses the most recent
-  walk-forward out-of-sample window as a documented *proxy* for a forward
-  test, explicitly labeled as such (`DriftReport.is_proxy=True`) — not the
-  same guarantee a continuously-running, live-data forward test gives (no
-  real latency, no live data-feed quirks, no genuinely unattended
-  operation). Swap the data source for the real Forward-Test Runner's
-  output once that phase exists — `compare_backtest_to_forward`'s
-  comparison logic itself does not need to change.
+- **Forward-Test integration (Phase 12 update)**: a real Forward-Test Runner
+  now exists (`app/forward_testing/`) and `app/research/drift.py`'s
+  `pull_real_forward_metrics` prefers a real, completed `ForwardTestSession`'s
+  evidence for the experiment's strategy when one exists — see §21. The
+  walk-forward-window proxy (`DriftReport.is_proxy=True`) remains the
+  fallback only when no such session exists yet for that strategy; it is
+  still not the same guarantee a continuously-running, live-data forward
+  test gives (no real latency, no live data-feed quirks).
 - **No object storage**: `ExperimentArtifact.content` stores rendered
   reports inline in Postgres (JSON/CSV/HTML are all text) — this platform
   has no S3/MinIO object storage implemented yet (`ARCHITECTURE.md`); a
@@ -257,14 +277,18 @@ for actually writing carefully) — every report template
 
 ## 13. Experiment Registry & Reproducibility
 
-DB tables (migration `0004`, `app/db/models.py`): `dataset_versions`,
+DB tables (migration `0005`, `app/db/models.py`): `dataset_versions`,
 `experiments` (config persisted verbatim at start, **never mutated** —
-task spec §"Experiment Immutability"), `experiment_runs` (one per
-ablation variant / walk-forward window / sensitivity point),
-`experiment_metrics` (narrow name→value table, not dozens of nullable
-columns — adding a new metric never requires a migration),
+task spec §"Experiment Immutability"; also carries an indexed `strategy_id`
+column since migration `0006`, denormalized from `config.strategy.strategy_id`
+for the Readiness Engine/forward-test bridge — never the source of truth),
+`experiment_runs` (one per ablation variant / walk-forward window /
+sensitivity point), `experiment_metrics` (narrow name→value table, not
+dozens of nullable columns — adding a new metric never requires a
+migration; now also carries `llm_cost_usd` per run, see §22),
 `experiment_trades`, `experiment_equity_points`, `experiment_warnings`,
-`experiment_artifacts`.
+`experiment_artifacts`, and (migration `0006`) `strategy_candidates` — see
+§19.
 
 `config_fingerprint()` (`app/research/config.py`) is a stable hash of the
 full config (excluding `experiment_id`/`name`/`description`/`tags`) — two
@@ -282,19 +306,27 @@ engine) tolerance — see `TestCriticalReproducibility` in
   `POST /api/v1/backtests`'s own convention, no async job queue exists yet),
   `GET /experiments`, `GET /experiments/{id}`,
   `GET /experiments/{id}/report?format=json|csv|html`, `POST /compare`
-  (risk-adjusted ranking across already-run experiments).
+  (risk-adjusted ranking across already-run experiments), `GET /stats`
+  (multiple-testing counts, §25), and the candidate-approval endpoints
+  (`POST /candidates`, `GET /candidates`, `GET /candidates/{id}`,
+  `POST /candidates/{id}/transition`, `POST /candidates/{id}/approve` — §19).
 - **CLI** (`python -m app.research.cli <command> ...`,
   `app/research/cli.py`): `run-backtest`, `run-walk-forward`,
   `run-experiment`, `compare-experiments`, `generate-report`,
   `analyze-forward-test`, `run-sensitivity`, `run-monte-carlo`. Every
   command takes an `experiments/*.yaml` config path — nothing is
-  hardcoded in Python.
+  hardcoded in Python. `analyze-forward-test` now pulls real forward-test
+  evidence when available (§21) instead of only the walk-forward proxy.
 - **Dashboard** (`/research`, `/research/{id}`,
   `frontend/src/app/research/`): experiments list + an ad-hoc JSON-config
-  run form, and a detail page (warnings, ablation/walk-forward run table,
-  full stored config). Deliberately minimal — no parameter-heatmap
-  visualization or Monte-Carlo-distribution chart yet; the underlying data
-  is available via the API for a future, richer dashboard pass.
+  run form, a detail page (warnings, ablation/walk-forward run table, full
+  stored config, a "Mark as candidate" action for completed experiments),
+  and (Phase 12, this session) a "Strategy Candidates" panel — multiple-testing
+  stats plus every candidate's status with the state-appropriate next
+  action (mark candidate / request review / approve+justify / reject /
+  deprecate). Deliberately minimal — no parameter-heatmap visualization or
+  Monte-Carlo-distribution chart yet; the underlying data is available via
+  the API for a future, richer dashboard pass.
 
 ## 15. Ranking (never by return alone)
 
@@ -345,13 +377,193 @@ directly comparable.
   chronological splits/walk-forward windows, config validation/fingerprint,
   baseline strategies, ranking (never by return alone; missing metrics
   sort last), research warnings, Monte Carlo/bootstrap
-  seeded-reproducibility.
+  seeded-reproducibility, and (Phase 12, this session)
+  `test_overfitting.py` (train/validation/test split wiring),
+  `test_warnings_engine.py`'s `TestOverfittingGeneralization`/
+  `TestFragileParameterRegion`/`TestLowIncrementalValue`/`TestRegression`
+  classes.
+- `tests/unit/research/test_critical_generalization.py` — the task-spec-named
+  CRITICAL TEST verbatim: Experiment A has a good historical result and
+  survives out-of-sample; Experiment B has a *better* historical result but
+  a poor out-of-sample result; only B is flagged
+  `POOR_OUT_OF_SAMPLE_PERFORMANCE`.
+- `tests/unit/test_readiness_research_gate.py` — the new `research_validation`
+  readiness gate (§20) as a pure function: `INSUFFICIENT_EVIDENCE` with no
+  backing experiment, `PASS`/`FAIL` based on CRITICAL research-warning count,
+  never a fabricated `PASS`.
+- `tests/integration/test_research_forward_test_integration.py` — the
+  Readiness Engine's `research_validation` gate end-to-end against a real
+  completed `Experiment` row (§20), and `pull_real_forward_metrics`/
+  `compare_backtest_to_forward` preferring real `ForwardTestSession`
+  evidence over the walk-forward proxy (§21).
+- `tests/integration/test_research_candidates.py` — the `StrategyCandidate`
+  workflow (§19) end-to-end via the real HTTP API: the task-spec-named
+  NO-AUTOMATIC-PROMOTION TEST (a completed experiment's candidate starts at
+  `RESEARCH`, the generic transition endpoint refuses to set
+  `APPROVED_FOR_DEMO`, approval requires `REVIEW_REQUIRED` state and a
+  non-empty justification), the state machine (`REJECTED` is terminal),
+  listing/filtering, and `GET /research/stats`.
+- `tests/integration/test_research_ablation_smoke.py::test_llm_cost_is_tracked_only_for_llm_consulting_variants`
+  — the task-spec-named ABLATION TEST's wiring proof: `VariantResult.llm_cost_usd`
+  is `0.0` for A/B/C and `> 0.0` for D/E (even against the offline
+  `MockLLMProvider` — cost is estimated from the configured model name, not
+  which provider actually served the request), and
+  `ComponentContribution.llm_cost_usd_delta` is populated only for the
+  `llm`/`forecast_and_llm` attribution edges.
+- `tests/security/test_research_isolation.py` (extended, Phase 12) —
+  `app/research/candidates.py` imports nothing from
+  `app.orchestrator`/`app.forward_testing`/`app.decision_pipeline` in
+  addition to the existing forbidden-import scan; a static AST proof that
+  the *only* place in `app/research/` that ever assigns
+  `status="APPROVED_FOR_DEMO"` is inside `approve_candidate`; and an
+  unauthenticated-request test proving every candidate/stats endpoint
+  returns `401` without a token.
 
 Run: `pytest tests/unit/research tests/integration/test_research_*.py
 tests/security/test_research_isolation.py -q`, or the full suite
 (`pytest -q`) per `TESTING.md`.
 
-## 18. Explicitly Not Done This Session
+## 19. Strategy Candidate / Human Approval (Phase 12)
+
+Task spec §"Strategy Candidate"/"Human Approval"/"Research → Demo": the
+*only* permitted path from a research result to something that could ever
+be used for demo trading is
+
+```
+Research result → Candidate → Human Review → Explicit Approval →
+Versioned demo configuration
+```
+
+`app/research/candidates.py` implements this as an explicit state machine
+on the new `strategy_candidates` table (`app/db/models.py`, migration
+`0006`):
+
+```
+RESEARCH → CANDIDATE → REVIEW_REQUIRED → REJECTED
+                                        → APPROVED_FOR_DEMO → DEPRECATED
+```
+
+- `create_candidate()` — RESEARCH only, snapshots the backing `Experiment`'s
+  config and a summary of its warnings/metrics (`evidence_summary`,
+  immutable once created). Reachable from `POST /api/v1/research/candidates`
+  or the "Mark as candidate" button on a completed experiment's dashboard
+  page.
+- `transition_candidate()` — every non-approval transition. **Structurally
+  refuses `new_status="APPROVED_FOR_DEMO"`** — that status is only reachable
+  through the function below. `REJECTED` and `DEPRECATED` are terminal.
+- `approve_candidate()` — the *only* function anywhere in this codebase that
+  can set `status="APPROVED_FOR_DEMO"`. Requires: the candidate to be in
+  `REVIEW_REQUIRED`, a non-empty `justification` string, and the caller's
+  authenticated `User` identity (recorded as `reviewed_by`/`reviewed_at`).
+  Also computes a `REGRESSION` check (§24) against the strategy's previous
+  approved candidate, if any, and returns it to the caller for display —
+  **never blocking the approval**, per task spec "Do not automatically
+  reject" (a human reviewer who has already read the regression warning can
+  still approve).
+- Nothing in this module (or anywhere in `app/research/`) starts/stops a
+  `ForwardTestSession` or `TradingOrchestrator` bot, places an order, or
+  writes to any table this package doesn't already own — verified
+  structurally in `tests/security/test_research_isolation.py`.
+
+## 20. Readiness Integration (Phase 12)
+
+Task spec §"Readiness Integration": "The Research Lab must provide evidence
+to the Readiness Engine." A new gate, `research_validation`
+(`app/readiness/gates.py::gate_research_validation`), is the twelfth gate
+`ReadinessEngine.evaluate()` runs (`app/readiness/engine.py`):
+
+- `ForwardTestEvidenceProvider.collect()` (`app/readiness/evidence_provider.py`)
+  now also queries `research_repository.list_completed_experiments_for_strategy`
+  (read-only) for every `strategy_id` the forward-test session is running,
+  and counts how many `CRITICAL`-severity research warnings those completed
+  experiments carry.
+- `gate_research_validation` is `INSUFFICIENT_EVIDENCE` when no completed
+  experiment backs the session's strategy (never a fabricated `PASS`),
+  `FAIL` when a backing experiment carries a `CRITICAL` warning (overfitting,
+  fragile parameter region, poor out-of-sample performance, ...), else
+  `PASS`.
+- This is intentionally one-directional and read-only: the Research Lab
+  feeds evidence *into* Readiness; nothing in `app/readiness/` can write to
+  `experiments`/`strategy_candidates`, and nothing in `app/research/` can
+  write to `forward_test_sessions`/`readiness_evidence`.
+
+## 21. Forward Test Integration (Phase 12)
+
+Task spec §"Forward Test Integration": "Pull real completed
+`ForwardTestSession` results. Do not modify historical forward-test
+results." `app/research/drift.py::pull_real_forward_metrics` reads (never
+writes) the most recent `COMPLETED` `ForwardTestSession` for a strategy and
+its `"all"`/`"session"`-scoped metrics snapshot's `total_return_pct`.
+`compare_backtest_to_forward` prefers this real value
+(`DriftReport.is_proxy=False`) when the caller supplies it, falling back to
+the walk-forward-window proxy (`is_proxy=True`) only when no real session
+exists yet for that strategy — the CLI's `analyze-forward-test` command
+resolves and passes the real value automatically.
+
+## 22. Cost Analysis (Phase 12)
+
+Task spec §"Cost Analysis": "Track LLM calls, LLM estimated cost, ...
+Compare LLM ON vs LLM OFF." `PipelineComponents.llm_cost_accumulator`
+(`app/research/pipeline.py`) is an optional mutable out-parameter that
+`on_bar` appends each `LLMDecisionContext.estimated_cost_usd` to when
+present; `run_ablation` (`app/research/ablation.py`) passes one per variant
+and stores the total on `VariantResult.llm_cost_usd` (persisted per run as
+the `llm_cost_usd` metric). `compute_component_attribution`
+(`app/research/attribution.py`) computes `llm_cost_usd_delta` for the
+`llm`/`forecast_and_llm` attribution edges only (`None` for edges that don't
+involve the LLM). Cost is estimated from the *configured model name*, not
+which provider actually served the request — so it is measurable even
+against the offline, free `MockLLMProvider` (task spec's own ABLATION TEST:
+"LLM ON, LLM OFF with equal trading performance but higher LLM cost").
+
+## 23. Low Incremental Value & Overfitting Generalization (Phase 12)
+
+Two genuinely distinct checks, kept separate on purpose:
+
+- **`LOW_INCREMENTAL_VALUE`** (`warnings_engine.py::check_low_incremental_value`,
+  task spec §"Low Incremental Value"): fires when an LLM-including variant's
+  return-pct delta over its non-LLM counterpart is small in magnitude while
+  its LLM cost delta is material — "the added complexity/cost does not
+  appear to be paying for itself." Never auto-rejects; surfaced for human
+  review, same as every other research warning.
+- **`OVERFITTING`** (`warnings_engine.py::check_overfitting_generalization`,
+  task spec §"Overfitting Detection" / "Train / Validation / Test
+  Separation"): a *new* check, run only when
+  `ExperimentConfig.overfitting_check.enabled=True` (`app/research/overfitting.py::run_train_validation_test`,
+  which chronologically splits the candle series via `splits.chronological_split`
+  and backtests the primary variant on each segment independently — test is
+  never used to select parameters). Fires when train and validation returns
+  are both "excellent" (≥5%) but test return is "poor" (≤0%) — the exact
+  scenario the task spec's OVERFITTING TEST names. Distinct from the
+  pre-existing `FRAGILE_PARAMETER_REGION` (renamed this session from a
+  category that used to overload `OVERFITTING` — `warnings_engine.py::check_overfitting`,
+  driven by `sensitivity.py`'s isolated-parameter-peak detection): one is
+  about a model that doesn't generalize across time, the other is about a
+  model whose profitability collapses under small parameter perturbations.
+
+## 24. Regression (Phase 12)
+
+Task spec §"Regression": "Compare a candidate against the previous approved
+demo version. Flag REGRESSION when performance materially deteriorates."
+`warnings_engine.py::check_regression` compares a candidate's return-pct
+against `research_repository.latest_approved_candidate_for_strategy`'s —
+called automatically inside `approve_candidate` (§19) and returned to the
+caller alongside the newly-approved candidate, never blocking the approval
+itself.
+
+## 25. Multiple Testing Statistics (Phase 12)
+
+Task spec §"Multiple Testing Warning": beyond the existing per-run
+`MULTIPLE_TESTING` warning (fires inside a single experiment's own
+warnings when the *session* has run ≥5 experiments), `GET /api/v1/research/stats`
+(`research_repository.multiple_testing_stats`) surfaces the user's running
+totals — experiment count, distinct strategies/markets/configurations
+tested — so a reviewer can judge selection-bias risk across an entire
+research campaign, not just one run. Shown on the `/research` dashboard
+above the candidates table, with an inline warning once the experiment
+count reaches the same threshold (5) the per-run warning uses.
+
+## 26. Explicitly Not Done
 
 - No parameter-heatmap visualization or Monte-Carlo-distribution chart in
   the dashboard (data is available via the API).
@@ -360,13 +572,23 @@ tests/security/test_research_isolation.py -q`, or the full suite
   event loop, but the HTTP request itself waits for completion), matching
   the existing `POST /api/v1/backtests` convention and the still-open
   Celery-vs-Arq decision (`DECISIONS.md` Open Questions).
-- No frontend unit tests for the two new pages (`/research`,
-  `/research/[id]`) — covered by the backend API integration test instead;
-  a future session should add component-level tests matching
-  `ForecastChart.test.tsx`'s pattern.
+- No frontend unit tests for the research pages — covered by the backend
+  API integration tests instead; a future session should add
+  component-level tests matching `ForecastChart.test.tsx`'s pattern.
 - No real end-to-end run against a real Chronos-Bolt weight download or a
   real OpenRouter LLM call in this sandbox (same network-egress
   constraints as Phases 8/9 — `docs/model-selection.md` §9,
   `docs/llm-architecture.md`) — `experiments/*.yaml` default to the
   statistical forecast baseline and the offline `MockLLMProvider`
   specifically so the full pipeline is exercised without needing either.
+- No automated Live-eligibility promotion-policy workflow on top of
+  `APPROVED_FOR_DEMO` — that status still only changes what a human sees on
+  the dashboard; nothing consumes it to auto-enable anything. See
+  `docs/forward-testing.md` §16 and `ROADMAP.md` Phase 12 (repo numbering,
+  Live Trading — unrelated to this session's external "Phase 12" label).
+- No true infrastructure-cost tracking (compute/hosting) — only LLM
+  estimated cost is tracked (§22), since that's the only per-decision cost
+  this platform's existing instrumentation (`app.ai_advisory.cost`) already
+  measures.
+- No object storage, no PDF export, no per-trade regime tracking — carried
+  over from the original session, still true; see the entries above.

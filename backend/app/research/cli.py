@@ -30,7 +30,7 @@ from app.db.base import make_engine, make_session_factory
 from app.db.models import User
 from app.research.bootstrap import run_bootstrap
 from app.research.config import ExperimentConfig, ExperimentVariant, load_experiment_config
-from app.research.drift import compare_backtest_to_forward
+from app.research.drift import compare_backtest_to_forward, pull_real_forward_metrics
 from app.research.execute import run_variant_backtest
 from app.research.metrics_ext import compute_extended_metrics
 from app.research.monte_carlo import run_monte_carlo
@@ -183,17 +183,44 @@ def cmd_analyze_forward_test(args: argparse.Namespace) -> None:
         initial_capital=config.initial_capital,
     )
     wf = run_walk_forward(config, variant, candles) if config.walk_forward.enabled else None
-    drift = compare_backtest_to_forward(bt_metrics, wf)
+
+    async def _resolve_real_forward() -> tuple:
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        engine = make_engine(settings)
+        session_factory = make_session_factory(engine, settings)
+        async with session_factory() as session:
+            return await pull_real_forward_metrics(session, strategy_id=config.strategy.strategy_id)
+
+    real_return_pct, forward_session_id = asyncio.run(_resolve_real_forward())
+    drift = compare_backtest_to_forward(
+        bt_metrics,
+        wf,
+        real_forward_return_pct=real_return_pct,
+        forward_test_session_id=forward_session_id,
+    )
     _print(
         {
             "is_proxy_forward_test": drift.is_proxy,
-            "note": "no live Forward-Test Runner exists yet (ROADMAP.md Phase 11) — 'forward' "
-            "here is the most recent walk-forward out-of-sample window, a documented proxy",
+            "forward_test_session_id": (
+                str(drift.forward_test_session_id) if drift.forward_test_session_id else None
+            ),
+            "note": (
+                "real forward-test evidence used"
+                if not drift.is_proxy
+                else "no completed real ForwardTestSession found for this strategy — 'forward' "
+                "here is the most recent walk-forward out-of-sample window, a documented proxy"
+            ),
             "backtest_return_pct": _dec_str(bt_metrics.core.total_return_pct),
-            "forward_proxy_return_pct": (
-                _dec_str(drift.forward_proxy_metrics.core.total_return_pct)
-                if drift.forward_proxy_metrics
-                else None
+            "forward_return_pct": (
+                _dec_str(real_return_pct)
+                if real_return_pct is not None
+                else (
+                    _dec_str(drift.forward_proxy_metrics.core.total_return_pct)
+                    if drift.forward_proxy_metrics
+                    else None
+                )
             ),
             "warnings": [
                 {"category": w.category.value, "message": w.message} for w in drift.warnings

@@ -163,10 +163,19 @@ class PipelineComponents:
     llm_mode: AnalysisMode = AnalysisMode.REALTIME_LIGHT
     policy: DecisionPolicy | None = None
     risk_engine: RiskEngine | None = None
+    # Task spec §"Cost Analysis": mutable out-parameter the caller (usually
+    # `ablation.py`) supplies when it wants a per-bar LLM spend total for
+    # this variant's run — appended to, never read, from inside `on_bar`.
+    # `None` (the default) means "don't bother tracking" for callers that
+    # don't need it (walk-forward/sensitivity/overfitting sweeps).
+    llm_cost_accumulator: list[float] | None = None
 
 
 def build_pipeline_components(
-    config: ExperimentConfig, *, variant: ExperimentVariant
+    config: ExperimentConfig,
+    *,
+    variant: ExperimentVariant,
+    llm_cost_accumulator: list[float] | None = None,
 ) -> PipelineComponents:
     strategy = build_strategy(config, variant=variant)
     timeframe = strategy.required_timeframes[0]
@@ -192,6 +201,7 @@ def build_pipeline_components(
         llm_mode=AnalysisMode(config.llm.mode),
         policy=policy,
         risk_engine=risk_engine,
+        llm_cost_accumulator=llm_cost_accumulator,
     )
 
 
@@ -263,6 +273,8 @@ def build_on_bar(components: PipelineComponents) -> OnBarHook:
             decision_ctx = llm_replay.get_cached_or_analyze(
                 components.llm_engine, evidence, mode=components.llm_mode
             )
+            if components.llm_cost_accumulator is not None:
+                components.llm_cost_accumulator.append(decision_ctx.estimated_cost_usd)
             llm_decision = (
                 decision_ctx.decision if decision_ctx.status is DecisionStatus.VALID else None
             )

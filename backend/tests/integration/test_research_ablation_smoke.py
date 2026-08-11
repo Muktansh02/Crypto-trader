@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from app.domain.market import Candle, CandleInterval
 from app.research.ablation import run_ablation
+from app.research.attribution import compute_component_attribution
 from app.research.config import (
     ExperimentConfig,
     ExperimentVariant,
@@ -89,3 +90,26 @@ class TestFullAblationSmoke:
             # every variant must produce a real equity curve (the backtest
             # actually ran candle-by-candle), not an empty/failed run
             assert variant_result.final_capital is not None, variant
+
+    def test_llm_cost_is_tracked_only_for_llm_consulting_variants(self):
+        """Task spec §"Cost Analysis": LLM ON vs OFF cost must be
+        measurable, even against the offline `MockLLMProvider` — cost is
+        estimated from the configured model name, not which provider
+        actually served the request (see `llm_replay.build_engine`)."""
+        candles = make_trending_candles(90)
+        config = full_ablation_config()
+
+        result = run_ablation(config, candles)
+
+        assert result.get(ExperimentVariant.A_BASELINE).llm_cost_usd == 0.0
+        assert result.get(ExperimentVariant.B_STRATEGY).llm_cost_usd == 0.0
+        assert result.get(ExperimentVariant.C_STRATEGY_FORECAST).llm_cost_usd == 0.0
+        assert result.get(ExperimentVariant.D_STRATEGY_LLM).llm_cost_usd > 0.0
+        assert result.get(ExperimentVariant.E_STRATEGY_FORECAST_LLM).llm_cost_usd > 0.0
+
+        contributions = compute_component_attribution(result)
+        llm_contribution = next(c for c in contributions if c.component == "llm")
+        assert llm_contribution.llm_cost_usd_delta is not None
+        assert llm_contribution.llm_cost_usd_delta > 0.0
+        strategy_contribution = next(c for c in contributions if c.component == "strategy")
+        assert strategy_contribution.llm_cost_usd_delta is None

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ApiError, ExperimentDetail, getExperiment } from "@/lib/api";
+import { ApiError, ExperimentDetail, createCandidate, getExperiment } from "@/lib/api";
 import { WidgetCard } from "@/components/WidgetCard";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -17,6 +17,7 @@ export default function ExperimentDetailPage() {
   const [detail, setDetail] = useState<ExperimentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [candidateStatus, setCandidateStatus] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -40,6 +41,18 @@ export default function ExperimentDetailPage() {
 
   const { experiment, runs, warnings, config } = detail;
 
+  async function onCreateCandidate() {
+    setCandidateStatus(null);
+    try {
+      const candidate = await createCandidate(experiment.id, experiment.name);
+      setCandidateStatus(
+        `Created candidate "${candidate.name}" (status ${candidate.status}) — review it on the Research Lab dashboard before it can be approved for demo use.`
+      );
+    } catch (err) {
+      setCandidateStatus(err instanceof ApiError ? err.message : "Failed to create candidate.");
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -51,7 +64,16 @@ export default function ExperimentDetailPage() {
             software {experiment.software_version}
             {experiment.git_commit ? ` · commit ${experiment.git_commit.slice(0, 8)}` : ""}
           </span>
+          {experiment.status === "COMPLETED" && (
+            <button
+              onClick={onCreateCandidate}
+              className="ml-auto rounded bg-emerald-700 px-2 py-1 text-xs font-medium"
+            >
+              Mark as candidate
+            </button>
+          )}
         </div>
+        {candidateStatus && <p className="mt-2 text-xs text-slate-400">{candidateStatus}</p>}
       </div>
 
       <WidgetCard title="Research warnings">

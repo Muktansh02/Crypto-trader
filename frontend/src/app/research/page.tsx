@@ -5,8 +5,14 @@ import Link from "next/link";
 import {
   ApiError,
   ExperimentSummary,
+  MultipleTestingStats,
+  StrategyCandidateSummary,
+  approveCandidate,
+  getMultipleTestingStats,
+  listCandidates,
   listExperiments,
   runExperiment,
+  transitionCandidate,
 } from "@/lib/api";
 import { WidgetCard } from "@/components/WidgetCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -33,6 +39,10 @@ export default function ResearchLabPage() {
   const [runError, setRunError] = useState<string | null>(null);
   const [lastSummary, setLastSummary] = useState<string | null>(null);
 
+  const [candidates, setCandidates] = useState<StrategyCandidateSummary[]>([]);
+  const [stats, setStats] = useState<MultipleTestingStats | null>(null);
+  const [candidateError, setCandidateError] = useState<string | null>(null);
+
   async function refresh() {
     setLoading(true);
     setError(null);
@@ -46,9 +56,41 @@ export default function ResearchLabPage() {
     }
   }
 
+  async function refreshCandidates() {
+    try {
+      const [candidateResult, statsResult] = await Promise.all([
+        listCandidates(),
+        getMultipleTestingStats(),
+      ]);
+      setCandidates(candidateResult.candidates);
+      setStats(statsResult);
+    } catch (err) {
+      setCandidateError(err instanceof ApiError ? err.message : "Failed to load candidates.");
+    }
+  }
+
   useEffect(() => {
     refresh();
+    refreshCandidates();
   }, []);
+
+  async function onCandidateAction(candidate: StrategyCandidateSummary, action: string) {
+    setCandidateError(null);
+    try {
+      if (action === "APPROVED_FOR_DEMO") {
+        const justification = window.prompt(
+          "Justification for approving this candidate for demo (required):"
+        );
+        if (!justification) return;
+        await approveCandidate(candidate.id, justification);
+      } else {
+        await transitionCandidate(candidate.id, action as StrategyCandidateSummary["status"]);
+      }
+      await refreshCandidates();
+    } catch (err) {
+      setCandidateError(err instanceof ApiError ? err.message : "Action failed.");
+    }
+  }
 
   async function onRun(e: React.FormEvent) {
     e.preventDefault();
@@ -107,6 +149,101 @@ export default function ResearchLabPage() {
           {runError && <p className="text-sm text-rose-400">{runError}</p>}
           {lastSummary && <p className="text-sm text-emerald-300">{lastSummary}</p>}
         </form>
+      </WidgetCard>
+
+      <WidgetCard title="Strategy Candidates">
+        <p className="text-xs text-slate-400 mb-2">
+          The only path from a research result to demo eligibility: Research → Candidate → Human
+          Review → Explicit Approval. Nothing here can start a bot, place an order, or
+          auto-promote a candidate — see <code>docs/research-lab.md</code>.
+        </p>
+        {stats && (
+          <p className="text-xs text-slate-500 mb-3">
+            {stats.experiment_count} experiment(s) tested across {stats.distinct_strategy_count}{" "}
+            strategy(ies), {stats.distinct_market_count} market(s),{" "}
+            {stats.distinct_configuration_count} distinct configuration(s)
+            {stats.experiment_count >= 5 && (
+              <span className="text-amber-400">
+                {" "}
+                — MULTIPLE TESTING RISK: a winning result among this many trials may be chance,
+                not skill.
+              </span>
+            )}
+          </p>
+        )}
+        {candidateError && <p className="text-sm text-rose-400 mb-2">{candidateError}</p>}
+        {candidates.length === 0 && (
+          <p className="text-slate-400 text-sm">
+            No candidates yet — create one from a completed experiment&apos;s detail page.
+          </p>
+        )}
+        {candidates.length > 0 && (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-slate-400">
+                <th className="py-1 pr-3">Candidate</th>
+                <th className="py-1 pr-3">Status</th>
+                <th className="py-1 pr-3">Reviewed</th>
+                <th className="py-1 pr-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {candidates.map((c) => (
+                <tr key={c.id} className="border-t border-slate-800">
+                  <td className="py-1.5 pr-3">{c.name}</td>
+                  <td className="py-1.5 pr-3">
+                    <StatusBadge label={c.status} />
+                  </td>
+                  <td className="py-1.5 pr-3 text-xs text-slate-400">
+                    {c.reviewed_at ? new Date(c.reviewed_at).toLocaleString() : "—"}
+                  </td>
+                  <td className="py-1.5 pr-3 space-x-2 text-xs">
+                    {c.status === "RESEARCH" && (
+                      <button
+                        className="text-emerald-300 hover:underline"
+                        onClick={() => onCandidateAction(c, "CANDIDATE")}
+                      >
+                        Mark candidate
+                      </button>
+                    )}
+                    {c.status === "CANDIDATE" && (
+                      <button
+                        className="text-emerald-300 hover:underline"
+                        onClick={() => onCandidateAction(c, "REVIEW_REQUIRED")}
+                      >
+                        Request review
+                      </button>
+                    )}
+                    {c.status === "REVIEW_REQUIRED" && (
+                      <>
+                        <button
+                          className="text-emerald-300 hover:underline"
+                          onClick={() => onCandidateAction(c, "APPROVED_FOR_DEMO")}
+                        >
+                          Approve for demo
+                        </button>
+                        <button
+                          className="text-rose-400 hover:underline"
+                          onClick={() => onCandidateAction(c, "REJECTED")}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    {c.status === "APPROVED_FOR_DEMO" && (
+                      <button
+                        className="text-slate-400 hover:underline"
+                        onClick={() => onCandidateAction(c, "DEPRECATED")}
+                      >
+                        Deprecate
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </WidgetCard>
 
       <WidgetCard title="Experiments">
