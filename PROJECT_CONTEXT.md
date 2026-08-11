@@ -225,7 +225,7 @@ All six previously-fragmented branches — Decision Pipeline/Orchestrator, Forwa
 6. **Finish Phase 1 — RBAC/MFA/refresh-token rotation** — reference designs exist on `phase-3-auth-vault`; still needs a deliberate merge (see `DECISIONS.md` ADR-023 for why it wasn't force-merged).
 7. **Unify the two backtest runners** (Strategy Engine's `run_backtest` vs. `app/backtesting/`'s `BacktestRunner`) — still open.
 8. **A general frontend dashboard** beyond Demo/Forecasting/Forward-Testing/Research (`ROADMAP.md` Phase 14) — the orchestrator's own bots are still API-only.
-9. **Address `phase-14-system-audit-h8wz9f`'s findings** — an independent, code-free audit pass that reached similar conclusions on the pre-merge trunk (CRITICAL-1 there is the same risk-gate-unification gap as item 2 above); not yet merged or triaged against the now-larger merged trunk.
+9. **Triage `docs/system-audit.md`'s remaining findings** — an independent, code-free audit pass merged onto this trunk alongside the others (its own `tests/{integration/test_e2e_system_audit,security/test_no_withdrawal_capability,security/test_risk_engine_not_wired_to_demo_execution}.py` are now part of the suite). Its CRITICAL-1 is the same risk-gate-unification gap as item 2 above; its remaining HIGH/MEDIUM/LOW findings (unauthenticated risk kill-switch at the time it was written — now fixed by the production-ops merge above —, concurrent-Postgres capital-accounting safety, no rate limiting at the time — also since addressed —, RBAC/MFA, and more) have not been individually re-verified against this now-larger trunk.
 
 Confirm with the user before choosing which to start.
 
@@ -271,4 +271,4 @@ See `TESTING.md` §8 for the full breakdown and what needs re-running.
 8. Do not assume any frontend UI exists for the orchestrator — control is API-only today (`/api/v1/orchestrator/bots*`).
 9. Do not assume a `StrategyCandidate` can reach `APPROVED_FOR_DEMO` without an explicit authenticated human approval call — see `docs/research-lab.md` and `DECISIONS.md` ADR-038.
 10. Do not assume `app/ops/`'s watchdog supervises `TradingOrchestrator`/`ForwardTestRunner` — it still only supervises its own heartbeat loop.
-11. `phase-14-system-audit-h8wz9f` (an independent audit branch) has not been merged or triaged against this now-larger trunk — its findings (mirroring several items above) remain unaddressed.
+11. `docs/system-audit.md` (from the merged `phase-14-system-audit-h8wz9f` branch) is a snapshot audit of the pre-merge trunk — its findings (mirroring several items above) have not been individually re-verified against this now-larger, six-branch-merged trunk.
