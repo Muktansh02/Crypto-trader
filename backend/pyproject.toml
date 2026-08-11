@@ -24,6 +24,7 @@ dependencies = [
     "tenacity==9.0.0",
     "python-socketio[asyncio-client]==5.11.4",
     "aiohttp==3.11.11",
+    "PyYAML==6.0.2",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +38,7 @@ dev = [
     "black==24.10.0",
     "isort==5.13.2",
     "freezegun==1.5.1",
+    "types-PyYAML==6.0.12.20241230",
 ]
 # Optional, not installed by default: only app/forecasting/chronos_model.py
 # needs these, and they're heavy (torch is several hundred MB+). Everything
@@ -84,6 +86,9 @@ ignore = ["B008"]
 # hypertable/retention-policy calls); wrapping them risks introducing a typo
 # in executed DDL for no readability benefit.
 "alembic/versions/*.py" = ["E501"]
+# Inline HTML/CSS report template — wrapping markup mid-tag risks introducing
+# a typo for no readability benefit (same rationale as the migrations above).
+"app/research/report.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"

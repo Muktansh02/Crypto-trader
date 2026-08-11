@@ -2,7 +2,7 @@
 
 Each phase lists Objectives, Deliverables, Dependencies, Acceptance Criteria, and an Estimated Effort (rough sizing in engineer-weeks for a single senior full-stack engineer working solo; parallelizable across specialists as the team grows). Phases are intentionally sequential where risk demands it (e.g., Risk Engine before Live Trading) and can overlap where independent (e.g., Frontend Dashboard can start once core APIs stabilize, in parallel with Forecasting).
 
-Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see below). Phases 2 and 3 are complete. Phases 6 and 7 are complete (implemented ahead of Phases 4/5, at the explicit direction of an external task spec that only required their integration-boundary interfaces — see `DECISIONS.md` ADR-015 for the numbering mapping and ADR-019 for what "boundary only" means for Phases 4/5 below). Phases 4 and 5 are partially complete (integration-boundary interfaces + `BasicDemoRiskGate` only — no real strategies, no full Risk Engine). Phases 8–19 are pending and unstarted. See `PROJECT_CONTEXT.md` for the full current-state snapshot and `DECISIONS.md` ADR-009 through ADR-019 for the decisions made while implementing Phases 2/3/6/7.
+**This summary line predates several sessions' worth of work and is stale — see `PROJECT_CONTEXT.md` for the authoritative current-state snapshot and `CLAUDE.md` §3 for the phase-by-phase status.** As of the session that added Phase 10: Phases 0, 2, 3, 4, 6, 7, 8, and 10 are done (Phase 4/5's original "integration-boundary only" scope described below has since been superseded by real implementations — see `DECISIONS.md` ADR-020 onward). Phase 1 remains partially complete (RBAC/MFA/refresh-rotation still open). Phase 5 (Risk Engine) is real and now genuinely gates Decision-Pipeline-originated orders, but is not yet unified with `BasicDemoRiskGate` (ADR-033) or DB-backed. Phase 9 (AI Advisory) is real but not DB-backed/authenticated and not enabled by default in the orchestrator. Phases 11–19 are pending and unstarted. See `DECISIONS.md` ADR-009 through ADR-033 for the full decision history.
 
 ---
 
@@ -153,28 +153,39 @@ Phase 0 is complete. Phase 1 is partially complete (minimal subset only — see 
 
 ---
 
-## Phase 10 — Decision Pipeline (Signal Aggregation)
+## Phase 10 — Decision Pipeline (Signal Aggregation) — Done, plus an Autonomous Demo Trading Orchestrator built on top
 
 - **Objectives:** Combine Strategy, Forecasting, Advisory, and Risk inputs into a single auditable `TradeDecision`.
 - **Deliverables:**
-  - Signal Aggregator with configurable, documented weighting/voting scheme.
-  - `TradeDecision` model + immutable Decision Audit Log persistence.
-  - Full wiring: all upstream signal sources → Aggregator → Risk Gate → Execution.
-- **Dependencies:** Phases 4, 5, 8, 9.
-- **Acceptance Criteria:** Every decision (traded or not) is reconstructable from the audit log, including each contributing signal and the risk check outcome; changing aggregation weights is a config change, not a code change.
-- **Estimated Effort:** 2–3 weeks.
+  - Signal Aggregator with configurable, documented weighting/voting scheme. — **Done**: `app.decision_pipeline.pipeline.DecisionPipeline` reuses `app.ai_advisory.policy.DefaultDecisionPolicy` as the aggregator (a deliberate reuse decision, not a new numeric-weight formula — see `DECISIONS.md` ADR-032).
+  - `TradeDecision` model + immutable Decision Audit Log persistence. — **Done**: `app.decision_pipeline.models.TradeDecision`; persisted as an append-only `ExecutionEvent` row per decision (reuses the existing table rather than adding a new one).
+  - Full wiring: all upstream signal sources → Aggregator → Risk Gate → Execution. — **Done**: Strategy → Forecast → AI Advisory → Aggregator → real `RiskEngine.evaluate()` → `DemoAccountService.place_order()`.
+- **Dependencies:** Phases 4, 5, 8, 9. All satisfied on the trunk before this phase started.
+- **Acceptance Criteria:** Every decision (traded or not) is reconstructable from the audit log, including each contributing signal and the risk check outcome — **met**, see `docs/autonomous-demo.md` §3 and `TradeDecision.to_audit_payload()`. Changing aggregation weights is a config change, not a code change — **partially met**: which `DecisionPolicy` implementation runs is pluggable (it's a `Protocol`), but `DefaultDecisionPolicy`'s own agreement thresholds are not yet externalized to config.
+- **Estimated Effort:** 2–3 weeks. Actual: one session, alongside the branch consolidation that was this same session's prerequisite work.
+- **Additionally delivered, beyond this phase's own listed scope** (external task label "Phase 10: Autonomous Demo Trading Orchestrator"): `app.orchestrator.trading_orchestrator.TradingOrchestrator` — a continuous, DEMO-ONLY loop driving the Decision Pipeline from polled market data, a deterministic (never LLM-gated) position monitor, reconciliation, an explicit bot state machine, and a control API at `/api/v1/orchestrator/bots`. See `docs/autonomous-demo.md` for the full design and explicit "Known Limitations" (no frontend dashboard, no multi-bot supervisor beyond a per-process registry, the two risk gates still not unified, and more) — this Orchestrator layer is not itself part of Phase 10's own deliverables above; it's additive scope this session also completed.
 
 ---
 
-## Phase 11 — Forward Testing
+## Phase 11 — Forward Testing ✅ SUBSTANTIALLY COMPLETE (this session)
 
 - **Objectives:** Continuous, unattended paper-trading validation against live data before Live promotion.
 - **Deliverables:**
-  - Forward-Test Runner (scheduler-driven), reusing the full pipeline with `SimulatedExecutionAdapter` fed live data.
-  - Promotion policy engine: minimum duration + performance thresholds + risk-limit compliance gating Live eligibility.
-- **Dependencies:** Phases 6, 7, 10.
-- **Acceptance Criteria:** A strategy cannot be flagged Live-eligible until it has satisfied the configured Forward-Test policy; policy violations are visible in the dashboard and audit log.
-- **Estimated Effort:** 2 weeks.
+  - [x] Forward-Test Runner (`ForwardTestRunner`, `backend/app/forward_testing/runner.py`), reusing the full existing pipeline (`DecisionPipeline` → `RiskEngine` → `DemoExecutionEngine`/`DemoAccountService`) fed real-time-polled market data via the existing `MarketPoller`/`ExchangeReadOnlyClient` — no parallel decision system, no `SimulatedExecutionAdapter` reimplementation (the existing `DemoExecutionEngine` already *is* that adapter).
+  - [x] DB-persisted, restart-recoverable session state (`ForwardTestSession`, `app/forward_testing/recovery.py`) — the one genuine gap the Decision Pipeline's own `TradingOrchestrator` had (`docs/autonomous-demo.md` §16).
+  - [x] Rolling metrics (24h/7d/30d/all, market/strategy/regime-scoped, sample-size-aware), reconciliation (decision→order→fill→position→wallet cross-check, auto-halt on CRITICAL), drift detection (win-rate/loss-streak/drawdown-based, auto-halt on severe degradation), forward-vs-backtest divergence flagging.
+  - [x] A new, minimal Readiness Engine (`backend/app/readiness/`) consuming real forward-test evidence — 11 gates, every one `INSUFFICIENT_EVIDENCE` rather than a fabricated `PASS` when its evidence doesn't exist. **Not** part of the codebase before this session — see `DECISIONS.md` ADR-034.
+  - [ ] Promotion policy engine (minimum duration + performance thresholds + risk-limit compliance auto-gating Live eligibility) — **not built**. Readiness *evidence* exists per-gate; an automated "this strategy is now Live-eligible" decision/workflow does not, and per `CLAUDE.md`'s explicit "do not claim profitability" instruction and this phase's own DEMO-ONLY mandate, was deliberately left as a human-reviewed judgment call rather than an automated gate — see `docs/forward-testing.md` §16.
+  - [x] `/forward-testing` + `/forward-testing/[id]` dashboard — verified against a real running session in a real browser this session.
+- **Dependencies:** Phases 6, 7, 10 — all present on this session's base branch (`origin/claude/phase-10-demo-trading-bsja1q`, not either of the two mislabeled "Phase 11"/"Phase 12" sibling branches — see `DECISIONS.md` ADR-034 for why those were deliberately not merged in).
+- **Acceptance Criteria:** Met for evidence generation and dashboard visibility (every readiness gate's status and reasoning is visible via API and dashboard); **not** met for "a strategy cannot be flagged Live-eligible until..." specifically, since no automated promotion/flagging workflow exists — that remains explicit future work, gated behind Phase 12 (Live Trading) not existing yet regardless.
+- **Estimated Effort:** 2 weeks — actual: this session. Full design: `docs/forward-testing.md`.
+
+---
+
+## Cross-Cutting: Quantitative Research & Evaluation Laboratory (external task label "Phase 12", built this session — see `docs/research-lab.md`, `DECISIONS.md` ADR-032, ADR-035)
+
+This does not map onto any single phase above — it is a research/evaluation harness over Phases 4 (Strategy Engine), 5 (Risk Engine), 7 (Backtesting), 8 (Forecasting), 9 (AI Advisory), and 11 (Forward Testing/Readiness), answering "what actually improves the trading system" by reusing all of them rather than building a new trading-system component. Implements an ablation ladder (baseline → strategy → +forecast → +LLM → +forecast+LLM → +full-Risk-Engine), chronological walk-forward evaluation, Monte Carlo/bootstrap uncertainty estimation, parameter sensitivity, an overfitting/multiple-testing/regression warnings engine, a DB-backed experiment registry, a `StrategyCandidate` human-approval workflow, a CLI, an API, and a dashboard. It does **not** substitute for Phase 10 (Decision Pipeline) — its own `pipeline.py`/`execute.py` wiring is research-only (historical/simulated backtests), never a live/demo order-placement path — and it now reads real `ForwardTestSession`/`ReadinessEvidence` rows from Phase 11 as additional evidence rather than re-deriving a walk-forward-window proxy for that purpose. No experiment, candidate, or research report can change `Phase 12`'s own live-trading gate above, start/stop a `TradingOrchestrator` bot or `ForwardTestSession`, or auto-promote a candidate to `APPROVED_FOR_DEMO` — every promotion requires an explicit human-authenticated approval call, and nothing in `app/research/` imports `app/execution/live_engine.py` or any exchange order-placement client — see `tests/security/test_research_isolation.py`.
 
 ---
 

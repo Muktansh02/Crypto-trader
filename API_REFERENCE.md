@@ -1,6 +1,6 @@
 # API_REFERENCE.md — API Reference
 
-Status: **Auth (minimal), Exchange Connection, Account, Market Data, Health, Demo Trading, Backtesting, Market Replay, Strategies (§5), and Forecasting (§5a) endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
+Status: **Auth (minimal), Exchange Connection, Account, Market Data, Health, Demo Trading, Backtesting, Market Replay, Strategies (§5), Forecasting (§5a), Risk Configuration (§6), AI Advisory (§6a), and the Research Lab (§6b) endpoints are implemented** (backend/app/api/v1/). Everything else below remains **Planned**. Update each entry from "Planned" to "Implemented" (with real request/response schemas) as it ships — do not let this document drift from reality; `ROADMAP.md` Phase 19 includes a full reconciliation pass as a safety net, but every phase should update this incrementally.
 
 Interactive OpenAPI docs are served by FastAPI at `/api/docs` when the backend is running.
 
@@ -121,7 +121,46 @@ Note: forecasting cannot originate a trade by itself. Its only path to influenci
 | GET | `/api/v1/ai/decisions/{id}` | Decision-inspector detail for one prior decision | viewer | **Implemented** (in-memory, no auth) |
 | GET | `/api/v1/ai/budget` | Current daily/monthly LLM spend vs. configured budget, cache hit/miss stats (no secrets) | viewer | **Implemented** (in-memory, no auth) |
 
-Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the Risk Engine (§6 above) before anything could reach execution — though as of this merge, that pass-through is not yet automated end-to-end either; see `DECISIONS.md` ADR-030/ADR-031 and `PROJECT_CONTEXT.md`.
+Note: this API returns `LLMDecisionContext` objects only — never an order, never a position size. See `ARCHITECTURE.md` §9.4/§9.3 and `docs/llm-architecture.md` §11 for why: every decision still passes through the Risk Engine (§6 above) before anything could reach execution. As of this session, that full pass-through *is* automated end-to-end for a bot that has AI Advisory enabled — see §6b below and `docs/autonomous-demo.md` §3 — though this `/api/v1/ai/analyze` endpoint itself remains a standalone, manually-invoked call, not driven by the orchestrator directly (the orchestrator builds its own evidence and calls the engine in-process, not via HTTP).
+
+## 6b. Autonomous Demo Trading Orchestrator (Implemented — `ROADMAP.md` Phase 10, this session)
+
+Mounted at `/api/v1/orchestrator`, behind the same JWT auth every other authenticated endpoint uses. Bots are held in-process only (`app.state.orchestrator_registry`), not persisted — a process restart loses running bots but never demo account state. See `docs/autonomous-demo.md` for the full design.
+
+| Method | Path | Description | Status |
+|---|---|---|---|
+| POST | `/api/v1/orchestrator/bots` | Create a bot (server-side-validated `BotConfig`); starts `STOPPED` | **Implemented** |
+| GET | `/api/v1/orchestrator/bots` | List the caller's bots + health | **Implemented** |
+| GET | `/api/v1/orchestrator/bots/{id}` | One bot's config + health | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/start` | `STOPPED`/`HALTED` -> `RUNNING`; runs `assert_demo_only()` first | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/pause` | `RUNNING`/`DEGRADED` -> `PAUSED` (position monitor keeps running) | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/resume` | `PAUSED` -> `RUNNING` | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/stop` | -> `STOPPED`; cancels background tasks, preserves open positions | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/emergency-stop` | Immediate halt + activates the real `RiskEngine.state.emergency_stop` | **Implemented** |
+| POST | `/api/v1/orchestrator/bots/{id}/reset-emergency-stop` | Explicit reset — required before resuming after an emergency stop | **Implemented** |
+| GET | `/api/v1/orchestrator/bots/{id}/decisions` | Recent `TradeDecision` audit records (reads the `ExecutionEvent` table) | **Implemented** |
+
+Note: nothing under this prefix can place a *real* order — every bot only ever drives `DemoAccountService`/`DemoExecutionEngine`, never `LiveExecutionEngine`. See `tests/security/test_orchestrator_demo_only.py` for the layered proof, including a full bot lifecycle run with the shared HTTP transport monkeypatched to raise if ever called.
+
+## 6b. Research Lab (Implemented — external task label "Phase 11" originally, "Phase 12" this session; see `docs/research-lab.md`, `DECISIONS.md` ADR-032, ADR-037, ADR-038)
+
+Quantitative research/evaluation harness — every endpoint only ever runs historical, simulated backtests through the same `DemoExecutionEngine` `/api/v1/backtests` uses; nothing here can enable live trading or place an order (`tests/security/test_research_isolation.py`). All endpoints require auth (unlike §6/§6a, this router is mounted through the standard `api_router`/JWT-auth-applying path, not directly on `app`).
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/v1/research/experiments` | Runs a full experiment synchronously from a supplied `ExperimentConfig` body (ablation across configured variants, optional walk-forward/sensitivity/Monte Carlo/bootstrap/train-validation-test overfitting check), persists it, and returns a summary + warnings + executive summary |
+| GET | `/api/v1/research/experiments` | List the current user's experiments |
+| GET | `/api/v1/research/experiments/{id}` | Full detail: stored config, per-variant/window runs with their metrics (including `llm_cost_usd`), and every research warning |
+| GET | `/api/v1/research/experiments/{id}/report?format=json\|csv\|html` | Export the stored report (JSON is persisted eagerly at run time; CSV/HTML are generated by the CLI's `generate-report` command — see `docs/research-lab.md` §14) |
+| POST | `/api/v1/research/compare` | Body `{experiment_ids: [...], criteria?: [...]}` — risk-adjusted ranking across already-run experiments (never by return alone; default criteria `sortino_ratio, max_drawdown_pct, profit_factor, total_return_pct`) |
+| GET | `/api/v1/research/stats` | Multiple-testing tracking (task spec §"Multiple Testing Warning"): experiment/strategy/market/configuration counts tested by the current user — see `docs/research-lab.md` §25 |
+| POST | `/api/v1/research/candidates` | Creates a `StrategyCandidate` (status `RESEARCH`) from a completed experiment — see `docs/research-lab.md` §19 |
+| GET | `/api/v1/research/candidates` | List the current user's candidates, optionally filtered by `?status=` |
+| GET | `/api/v1/research/candidates/{id}` | Full detail: config snapshot, evidence summary, review history |
+| POST | `/api/v1/research/candidates/{id}/transition` | Non-approval state changes (`RESEARCH`→`CANDIDATE`→`REVIEW_REQUIRED`→`REJECTED`, `APPROVED_FOR_DEMO`→`DEPRECATED`) — structurally rejects `status="APPROVED_FOR_DEMO"` |
+| POST | `/api/v1/research/candidates/{id}/approve` | The *only* endpoint that can set `status="APPROVED_FOR_DEMO"` — requires `REVIEW_REQUIRED` state and a non-empty `justification`; records the caller as `reviewed_by`; returns any `REGRESSION` warning against the previous approved version without blocking the approval |
+
+Note: `ExperimentConfig` structurally cannot authorize more than 100% capital deployment or reference a `live_trading` toggle (no such field exists) — see `app/research/config.py`. Nothing in this router (including the candidate-approval endpoints) can start/stop a `ForwardTestSession` or `TradingOrchestrator` bot, or place an order. See `docs/research-lab.md` for the full ablation-variant/methodology reference.
 
 ## 7. Orders & Execution — generic/Live (Planned — Phase 6, extended Phase 12)
 
@@ -178,13 +217,27 @@ Replays stored historical candles (`GET /market/candles`'s underlying table) thr
 
 `final_capital`, `total_return_pct`, `max_drawdown_pct`, `sharpe_ratio`, `sortino_ratio`, `calmar_ratio`, `win_rate`, `profit_factor` are all nullable — `app/backtesting/metrics.py` labels a metric unavailable rather than guessing when the sample size is insufficient (e.g. no losing trades yet for `profit_factor`, fewer than 2 equity-curve periods for `sharpe_ratio`).
 
-## 9. Forward Testing (Planned — Phase 11)
+## 9. Forward Testing (Implemented — `ROADMAP.md` Phase 11, this session)
 
-| Method | Path | Description | Min Role |
+Mounted at `/api/v1/forward-testing`, behind the same JWT auth every other authenticated endpoint uses. Sessions are DB-persisted (`ForwardTestSession`) and restart-recoverable — see `docs/forward-testing.md`. This supersedes the originally-planned `/api/v1/forward-tests/{strategy_id}` shape below with a session-based one (a caller can run several concurrent sessions per strategy, e.g. an LLM-on/LLM-off pair).
+
+| Method | Path | Description | Status |
 |---|---|---|---|
-| GET | `/api/v1/forward-tests/{strategy_id}` | Current forward-test status & promotion progress | viewer |
-| POST | `/api/v1/forward-tests/{strategy_id}/start` | Begin forward-test run | trader |
-| POST | `/api/v1/forward-tests/{strategy_id}/stop` | Stop forward-test run | trader |
+| POST | `/api/v1/forward-testing/sessions` | Create a session (server-validated `ForwardTestSessionConfig`); starts `CREATED` | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions` | List the caller's sessions | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}` | One session's config + live health (if running in this process) | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/start` | Validates preconditions (safety/DB/market-data/risk-engine), `CREATED` -> `RUNNING` | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/pause` | `RUNNING` -> `PAUSED` (market data/health monitoring keep running) | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/resume` | `PAUSED` -> `RUNNING`; never resets the portfolio | **Implemented** |
+| POST | `/api/v1/forward-testing/sessions/{id}/stop` | -> `STOPPED`; historical rows remain immutable | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/decisions` | Decision journal (every outcome, traded or not; filterable by outcome) | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/metrics` | Latest rolling metrics per window/market/strategy/regime scope | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/reconciliation` | Reconciliation run history (NORMAL/WARNING/CRITICAL) | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/alerts` | Alert history | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/readiness` | Evaluates + returns all 12 Readiness Engine gates (Phase 12 adds `research_validation`, reading completed Research Lab experiments for the session's strategy — see `docs/research-lab.md` §20) | **Implemented** |
+| GET | `/api/v1/forward-testing/sessions/{id}/report?format=json\|csv\|html` | Full report export (PDF not implemented — no PDF library in this repo) | **Implemented** |
+
+Note: nothing under this prefix can place a *real* order — every session only ever drives `DemoAccountService`/`DemoExecutionEngine` via the unmodified `DecisionPipeline`, never `LiveExecutionEngine`. `ForwardTestSessionConfig.mode` is a fixed `Literal["demo"]` — a live configuration cannot even be constructed, let alone submitted. See `tests/security/test_forward_testing_demo_only.py` for the layered proof.
 
 ## 10. Decision Audit (Planned — Phase 10)
 

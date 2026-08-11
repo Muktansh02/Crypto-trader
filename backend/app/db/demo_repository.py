@@ -707,3 +707,22 @@ async def record_execution_event(
             payload=payload or {},
         )
     )
+
+
+async def list_execution_events(
+    session: AsyncSession,
+    *,
+    account_id: uuid.UUID,
+    event_type: str | None = None,
+    limit: int = 100,
+) -> list[ExecutionEvent]:
+    stmt = (
+        select(ExecutionEvent)
+        .where(ExecutionEvent.account_id == account_id)
+        .order_by(ExecutionEvent.time.desc())
+        .limit(limit)
+    )
+    if event_type is not None:
+        stmt = stmt.where(ExecutionEvent.event_type == event_type)
+    result = await session.execute(stmt)
+    return list(result.scalars().all())

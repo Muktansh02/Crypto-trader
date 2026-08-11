@@ -109,6 +109,48 @@ Built under a task-supplied "Phase 9" label that does not match this file's phas
 - [ ] Risk Dashboard / Risk Rule Inspector / Rejected Trade Explorer frontend (needs Phase 14)
 - [ ] Continuously-monitored trailing-stop updater tied to live price ticks (needs Phase 11)
 
+## Quantitative Research & Evaluation Laboratory (cross-cutting — external label "Phase 11" originally, "Phase 12" this session, see `docs/research-lab.md`, `DECISIONS.md` ADR-032, ADR-037, ADR-038)
+
+Built across two prior sessions, reconciled onto one trunk and extended this session. Does not correspond to any single `ROADMAP.md` phase — it is a research/evaluation harness over Phases 4 (Strategy Engine)/5 (Risk Engine)/7 (Backtesting)/8 (Forecasting)/9 (AI Advisory)/11 (Forward Testing/Readiness), reusing all of them rather than duplicating any of them.
+
+- [x] `ExperimentConfig` (YAML-driven, `experiments/*.yaml`), structural >100%-capital-deployment ceiling, reproducibility fingerprint
+- [x] Chronological temporal splitting (train/validation/test) + expanding/rolling walk-forward window generation and evaluation
+- [x] No-look-ahead enforced at three independent layers (structural `MarketDataWindow`, `MarketReplayEngine.window()` access pattern, explicit leakage regression test)
+- [x] 5 baseline strategies (buy-and-hold, no-trade, naive-momentum, SMA-crossover, naive-forecast) as real `IStrategy`s
+- [x] Ablation pipeline (A baseline → B strategy → C +forecast → D +LLM → E +forecast+LLM → F +full-Risk-Engine), reusing `BacktestRunner`/`DemoExecutionEngine`/`ForecastAwareStrategy`/`LLMIntelligenceEngine`/`RiskEngine` unmodified
+- [x] Historical LLM replay with evidence caching and generous internal budget/rate limits for the offline `MockLLMProvider` path (no per-candle API spend)
+- [x] Full Risk Engine integration for variant F (per-run `RiskEngine` instance, `update_equity`/`record_exit` wired per bar/closed trade)
+- [x] Extended metrics: drawdown episodes, tail risk (VaR/ES approximation), trade distribution, profit-concentration fragility flag, exposure/turnover
+- [x] Monte Carlo (seeded trade resampling, drawdown distribution, risk-of-ruin) + bootstrap (percentile confidence intervals)
+- [x] Parameter sensitivity sweep with isolated-peak flag — now emits `FRAGILE_PARAMETER_REGION` (renamed this session, was `OVERFITTING`) — never auto-optimizes
+- [x] Research warnings engine (leakage/insufficient-sample/overfitting/survivorship-bias/parameter-count/poor-OOS/backtest-forward-divergence/profit-concentration/multiple-testing, plus this session's `FRAGILE_PARAMETER_REGION`/`LOW_INCREMENTAL_VALUE`/`REGRESSION`) — collected, never hidden
+- [x] Risk-adjusted ranking (never by return alone, transparent criteria)
+- [x] Report generator (JSON/CSV/HTML) with a language-discipline regression guard
+- [x] Backtest/forward-test divergence check — now prefers real, completed `ForwardTestSession` evidence when it exists for the strategy (this session, `drift.py::pull_real_forward_metrics`), falling back to the walk-forward-window proxy only when it doesn't
+- [x] DB-backed experiment registry (`dataset_versions`/`experiments`/`experiment_runs`/`experiment_metrics`/`experiment_trades`/`experiment_equity_points`/`experiment_warnings`/`experiment_artifacts`, migration `0005`; `strategy_candidates` + indexed `experiments.strategy_id`, migration `0006`, this session; sqlite round-trip verified)
+- [x] API (`/api/v1/research/*`, authenticated, mounted via the standard `api_router`) — plus this session's `/stats` and `/candidates*` endpoints
+- [x] CLI (`python -m app.research.cli`: run-backtest/run-walk-forward/run-experiment/compare-experiments/generate-report/analyze-forward-test/run-sensitivity/run-monte-carlo) — `analyze-forward-test` now resolves real forward-test evidence automatically (this session)
+- [x] 4 version-controlled experiment configs (`experiments/*.yaml`)
+- [x] Dashboard (`/research`, `/research/[id]`) — plus this session's "Strategy Candidates" panel and "Mark as candidate" action
+- [x] Import-boundary security guard + CRITICAL SAFETY TEST (`tests/security/test_research_isolation.py`) — extended this session with a candidate-workflow import scan, a static no-automatic-promotion AST proof, and unauthenticated-endpoint checks
+- [x] CRITICAL leakage/backtest/fee/slippage/drawdown/reproducibility tests (`tests/integration/test_research_critical.py`, `tests/unit/research/test_metrics_ext.py`) — all pass
+- [x] Full-ablation-ladder smoke test (`tests/integration/test_research_ablation_smoke.py`) — caught and fixed 4 real integration bugs (on_bar hook not wired to the runner; `as_of` read from an unset optional field; nonexistent `FeatureSet.atr_pct` reference; `ForecastAwareStrategy` wrapper never initialized) before commit; extended this session with an LLM-cost-tracking assertion
+- [x] DB-backed API round-trip test (`tests/integration/test_research_api.py`)
+- [x] `StrategyCandidate` human-approval workflow (this session) — `RESEARCH → CANDIDATE → REVIEW_REQUIRED → REJECTED | APPROVED_FOR_DEMO → DEPRECATED`; `APPROVED_FOR_DEMO` reachable through exactly one function requiring auth + non-empty justification; task-spec-named NO-AUTOMATIC-PROMOTION TEST passes
+- [x] Readiness Integration (this session) — new `research_validation` gate, 12th gate `ReadinessEngine.evaluate()` runs
+- [x] Cost Analysis / LLM ablation cost tracking (this session) — `VariantResult.llm_cost_usd`, `ComponentContribution.llm_cost_usd_delta`, `LOW_INCREMENTAL_VALUE` warning; task-spec-named ABLATION TEST passes
+- [x] Overfitting Detection via train/validation/test generalization check (this session) — `app/research/overfitting.py`, opt-in; task-spec-named OVERFITTING TEST and CRITICAL TEST both pass
+- [x] Multiple Testing Statistics endpoint (this session) — `GET /api/v1/research/stats`
+- [x] 1008/1008 backend tests pass (37 new this session); `ruff`/`black`/`mypy` clean; frontend `next build`/`lint`/`tsc` pass
+- [ ] No frontend unit tests for the research pages (covered by the backend API integration tests instead) — future session should add component tests matching `ForecastChart.test.tsx`
+- [ ] No async job queue for experiment runs (synchronous, matching `POST /api/v1/backtests`'s existing convention) — same open Celery-vs-Arq question as elsewhere
+- [ ] No object storage for reports (stored inline in Postgres) — revisit if report sizes become a real problem
+- [ ] No parameter-heatmap visualization or Monte-Carlo-distribution chart in the dashboard — data is available via the API for a future richer pass
+- [ ] No per-trade regime tracking — `minimum_sample.min_regimes_observed` conservatively reported as 1 rather than computed
+- [ ] No automated Live-eligibility promotion-policy workflow on top of `APPROVED_FOR_DEMO` — still human-visible only, nothing consumes it automatically (deliberate, see `docs/research-lab.md` §26)
+- [ ] Production-infra branch (`claude/phase-12-production-deployment-dk5szx`) still not merged onto this trunk — out of scope for this session's task
+- [x] Update `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md` (ADR-032, ADR-037, ADR-038); `docs/research-lab.md` (§19–§26, this session)
+
 ## Phase 3 — Market Data & Storage ✅ DONE (this session)
 
 - [x] Market Data Service: live ingestion + normalization (`app/services/market_data_service.py`)
@@ -232,23 +274,58 @@ Note: the "AI Advisory / LLM Market Intelligence Engine" section above already i
 - [x] Tests: pipeline functions correctly with Advisory disabled; simulated timeout doesn't block trading — done standalone (141 tests, see above)
 - [x] Update `ARCHITECTURE.md` §9.4, `CHANGELOG.md` — status notes added; full "Implemented" marking still needs the DB-backed, pipeline-integrated version
 
-## Phase 10 — Decision Pipeline (not started)
+## Phase 10 — Decision Pipeline ✅ DONE (this session), plus an Autonomous Demo Trading Orchestrator built on top
 
-- Target `TradeDecision` shape and how it feeds into Phase 12's Live Safety Gate is recorded in `ARCHITECTURE.md` §11.1 (see `DECISIONS.md` ADR-032) — design only, not yet implemented.
-- [ ] Signal Aggregator implementation (weighting scheme per `DECISIONS.md`)
-- [ ] `TradeDecision` model
-- [ ] Immutable Decision Audit Log persistence
-- [ ] Full wiring: Strategy + Forecasting + Advisory + Risk → Decision
-- [ ] Tests: full audit reconstructability
-- [ ] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+- Target `TradeDecision` shape was independently recorded as design-only in `ARCHITECTURE.md` §11.1 (`DECISIONS.md` ADR-039) before this merge discovered the real implementation already existed on `phase-10-demo-trading-bsja1q` — §11.1 is retained as the Live Safety Gate/Phase 12 extension this Phase 10 implementation does not yet cover (kill switch/capital limit/daily loss limit as a distinct final check vs. folded into `RiskEngine`, and real CoinDCX order placement).
+- [x] Signal Aggregator implementation — reuses `app.ai_advisory.policy.DefaultDecisionPolicy` rather than a new weighting scheme (deliberate decision, see `DECISIONS.md` ADR-032)
+- [x] `TradeDecision` model — `app/decision_pipeline/models.py`
+- [x] Immutable Decision Audit Log persistence — one `ExecutionEvent` row per decision (reuses the existing table)
+- [x] Full wiring: Strategy + Forecasting + Advisory + Risk → Decision — `app/decision_pipeline/pipeline.py::DecisionPipeline.evaluate()`
+- [x] Tests: full audit reconstructability — `tests/integration/test_decision_pipeline.py` (4 tests: real BUY with bracket orders, HOLD, kill-switch rejection, missing-stop-loss rejection)
+- [x] Update `DATABASE.md`, `API_REFERENCE.md`, `CHANGELOG.md`
+- [ ] Externalize `DefaultDecisionPolicy`'s agreement thresholds to config (currently code-level constants — "changing weights is a config change" acceptance criterion only partially met, see `ROADMAP.md` Phase 10)
 
-## Phase 11 — Forward Testing (not started)
+### Autonomous Demo Trading Orchestrator (additive, beyond Phase 10's own listed scope — external task label "Phase 10")
 
-- [ ] Forward-Test Runner (scheduler-driven)
-- [ ] Promotion policy engine (duration + performance + risk compliance)
-- [ ] Dashboard/API visibility into promotion status
-- [ ] Tests: promotion gating correctness
-- [ ] Update `RISK_ENGINE.md`, `CHANGELOG.md`
+- [x] `BotConfig`/`MarketConfig` — server-side-validated (pydantic) bot configuration, `app/orchestrator/config.py`
+- [x] `BotState` explicit state machine + `BotHealth` — `app/orchestrator/state.py`
+- [x] `assert_demo_only()` — third independent DEMO-ONLY layer, `app/orchestrator/safety.py`
+- [x] `MarketPoller` — REST candle polling, candle-close dedup, never treats an in-progress candle as finalized — `app/orchestrator/market_poller.py`
+- [x] `TradingOrchestrator` — start/pause/resume/stop/emergency_stop lifecycle, candle-close-triggered decision evaluation, deterministic position monitor, reconciliation loop — `app/orchestrator/trading_orchestrator.py`
+- [x] Control API — `/api/v1/orchestrator/bots*` — `app/api/v1/orchestrator_routes.py`
+- [x] 27 new tests (unit: candle dedup/state machine/config; integration: lifecycle + one real decision cycle; security: layered DEMO-ONLY proofs + AST import checks + live-HTTP-transport-monkeypatch behavioral test)
+- [x] Update `docs/autonomous-demo.md` (new), `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md`
+- [ ] Frontend dashboard (no frontend work done this session — API-only)
+- [ ] WebSocket/SSE push to a frontend (none exists anywhere in this trunk yet)
+- [ ] Unify `BasicDemoRiskGate` and `RiskEngine` into one gate (`DECISIONS.md` ADR-033)
+- [ ] WebSocket candle stream (currently REST polling only — CoinDCX WS manager covers ticker/order-book, not candles)
+- [ ] Multi-bot supervisor UI/API beyond the per-process registry (resource budgeting, priority scheduling, cross-bot dashboard)
+- [ ] Experiment-immutability tracking (`BotConfig.experiment_id` field exists; nothing snapshots/locks config once an experiment begins)
+- [ ] External alerting integrations (email/Telegram/Discord/web push) — internal structured-log + decisions-endpoint only today
+- [ ] Crash-recovery: a process restart loses `BotHealth`/task state (DB-backed demo account state is unaffected); no "recover and resume the exact bot that was running" flow
+- [ ] AI Advisory wiring into a bot by default — currently `ai_engine=None` unless explicitly injected
+
+See `docs/autonomous-demo.md` §16 for the complete "Known Limitations" list with full rationale for each item above.
+
+## Phase 11 — Forward Testing ✅ SUBSTANTIALLY COMPLETE (this session)
+
+- [x] Forward-Test Runner (`ForwardTestRunner`) reusing the existing Decision Pipeline/Risk Engine/Demo Execution stack, fed real-(polled)-time market data
+- [x] DB-persisted, restart-recoverable session state (`ForwardTestSession` + `app/forward_testing/recovery.py`)
+- [x] Real-time decision journal with full evidence + non-trade outcomes (`STALE_MARKET_DATA`/`INSUFFICIENT_CONFIDENCE`/etc.)
+- [x] Critical accounting test (starting capital + realized/unrealized P&L − fees == equity, via the real `VirtualLedger`)
+- [x] Rolling metrics (24h/7d/30d/all), market/strategy breakdowns, sample-size awareness
+- [x] Reconciliation (decision→order→fill→position→wallet cross-check) with CRITICAL auto-halt
+- [x] Drift detection (win-rate/loss-streak/drawdown) with DEGRADED/HALTED auto-halt
+- [x] Forward-vs-backtest comparison + `BACKTEST_FORWARD_DIVERGENCE` flagging (configurable threshold)
+- [x] New minimal Readiness Engine (`backend/app/readiness/`) — 11 gates, `INSUFFICIENT_EVIDENCE` never defaulted to `PASS` — did not exist in this repo before this session, see `DECISIONS.md` ADR-034
+- [x] API (`/api/v1/forward-testing/*`) + dashboard (`/forward-testing`, `/forward-testing/[id]`) — dashboard verified against a real running session in a real browser
+- [x] Security: DEMO-ONLY structural + behavioral proofs (`tests/security/test_forward_testing_demo_only.py`), live-config rejection (structural — `mode: Literal["demo"]`)
+- [x] 35 new tests; 917/917 backend tests pass
+- [ ] Promotion policy engine (duration + performance + risk compliance auto-gating Live eligibility) — **not built**, deliberate — see `docs/forward-testing.md` §16 and `ROADMAP.md` Phase 11's updated acceptance-criteria note
+- [ ] External alert delivery (email/webhook) — log + persisted row only
+- [ ] Per-session persisted LLM cost (the `cost` readiness gate is always `INSUFFICIENT_EVIDENCE` today)
+- [ ] PDF report export — no PDF library exists in this repo's dependencies (JSON/CSV/HTML implemented)
+- [x] Update `docs/forward-testing.md` (new), `CLAUDE.md`, `PROJECT_CONTEXT.md`, `ARCHITECTURE.md`, `DATABASE.md`, `API_REFERENCE.md`, `TESTING.md`, `SECURITY.md`, `CHANGELOG.md`, `ROADMAP.md`, `DECISIONS.md`, `DEPLOYMENT.md`
 
 ## Phase 12 — Live Trading Enablement (not started)
 
