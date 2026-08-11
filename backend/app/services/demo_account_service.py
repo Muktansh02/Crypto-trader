@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.db import demo_repository as demo_repo
 from app.db.models import DemoAccount, User
+from app.domain.health import DataQuality
 from app.domain.market import OrderBook, Ticker
 from app.domain.trading import (
     DemoWalletState,
@@ -57,8 +58,10 @@ from app.execution.slippage import (
     SlippageModel,
     VolatilityAdjustedSlippageModel,
 )
+from app.ops.state import SystemStateService
 from app.portfolio.ledger import VirtualLedger
 from app.risk.interface import BasicDemoRiskGate
+from app.services.market_health import MarketHealthTracker
 
 logger = get_logger(__name__)
 
@@ -71,9 +74,34 @@ class DemoOrderNotFoundError(Exception):
     pass
 
 
+class TradingHaltedError(Exception):
+    """Raised by `place_order` when the fail-closed gate blocks a new order
+    (task spec §"BUSINESS CONTINUITY": "When uncertain: NO NEW TRADE.").
+    Mapped to HTTP 503 in `app/api/v1/demo.py` — this is an operational
+    condition, not a client error, so it is never a 4xx."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class DemoAccountService:
-    def __init__(self, market_client: ExchangeReadOnlyClient):
+    def __init__(
+        self,
+        market_client: ExchangeReadOnlyClient,
+        *,
+        market_health: MarketHealthTracker | None = None,
+        system_state: SystemStateService | None = None,
+    ):
         self.market_client = market_client
+        # Both optional and independently checked (task spec "MARKET DATA
+        # CIRCUIT BREAKER" + "DATABASE FAILURE"/"MAINTENANCE MODE"): `None`
+        # means "no tracker wired up", which skips that specific check
+        # rather than blocking everything — callers that don't wire these
+        # (e.g. a unit test constructing the service directly) keep today's
+        # behavior. `app/main.py` wires both for the real running app.
+        self.market_health = market_health
+        self.system_state = system_state
 
     # --- account lifecycle -------------------------------------------------
 
@@ -255,6 +283,38 @@ class DemoAccountService:
         rows = await demo_repo.list_demo_trades(session, account.id, limit=limit)
         return [demo_repo.demo_trade_row_to_domain(r) for r in rows]
 
+    # --- fail-closed gate (task spec "BUSINESS CONTINUITY") -----------------
+
+    def _raise_if_new_orders_blocked(self, account: DemoAccount, symbol: str) -> None:
+        """Checked at the top of `place_order`, before any engine/ledger
+        state is touched. Two independent checks, either can block:
+
+        1. `system_state` (operational HALTED/DEGRADED/MAINTENANCE — e.g. a
+           watchdog escalation, an operator emergency stop, or maintenance
+           mode). `None` means no `SystemStateService` was wired up (skip).
+        2. `market_health` (task spec "MARKET DATA CIRCUIT BREAKER" — only
+           blocks on data previously seen and now STALE/INVALID; a symbol
+           `market_health` has never tracked reports UNKNOWN and is *not*
+           blocked here, since nothing in the demo order path populates it
+           for REST-quoted symbols today — only the WebSocket-driven
+           `MarketDataService` does. Blocking on UNKNOWN would make demo
+           trading impossible for any symbol outside that live stream,
+           which is a broader change than this phase makes. See
+           `docs/operations-runbook.md` "Known limitations".)
+        """
+        if self.system_state is not None and self.system_state.blocks_new_orders():
+            raise TradingHaltedError(
+                f"trading halted: system operational state is " f"{self.system_state.state.value}"
+            )
+
+        if self.market_health is not None:
+            health = self.market_health.get(account.exchange_name, symbol, "ticker")
+            if health.quality in (DataQuality.STALE, DataQuality.INVALID):
+                raise TradingHaltedError(
+                    f"market data for {symbol} is {health.quality.value} "
+                    f"(age {health.age_seconds}s) — refusing new order"
+                )
+
     # --- order placement -----------------------------------------------------
 
     async def place_order(
@@ -274,6 +334,7 @@ class DemoAccountService:
         signal_id: str | None = None,
     ) -> ExecutionOutcome:
         account = await self.get_account(session, user, account_id)
+        self._raise_if_new_orders_blocked(account, symbol)
         engine = self._engine(account)
 
         ledger = await demo_repo.load_ledger(session, account)

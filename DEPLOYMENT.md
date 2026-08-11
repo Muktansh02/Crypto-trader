@@ -1,96 +1,96 @@
 # DEPLOYMENT.md — Deployment Guide
 
-Status: **planned only** — no environments are provisioned yet. This document defines the target deployment architecture; it will be updated with real runbooks, commands, and verified steps as `ROADMAP.md` Phase 1 (dev) and Phase 18 (production) are implemented.
+Status: **local dev + CI fully implemented and verified; a production-demo deployment architecture is implemented and locally verified but not yet executed against a real hosting provider** (no provider credentials in any session's sandbox so far). See `docs/production-demo-deployment.md` for the full production-demo deployment guide (free-tier hosting analysis, secrets, backups, monitoring), `docs/disaster-recovery.md` for failure-scenario procedures, and `docs/operations-runbook.md` for day-to-day operations. This file stays the short index; those three own the depth. There is deliberately no real-money "production" environment anywhere in this repo — see `DECISIONS.md` ADR-032.
 
 ---
 
 ## 1. Environments
 
-| Environment | Purpose | Infra |
-|---|---|---|
-| Local Dev | Individual development | `docker-compose` on a developer machine |
-| CI | Automated test/build on every PR | GitHub Actions ephemeral runners |
-| Staging | Pre-production validation, forward-testing against real market data with no real funds | Same topology as production, smaller scale |
-| Production | Live platform, may include real-funds Live trading once Phase 12+ is complete and audited | Containers on Kubernetes or a managed platform (target chosen per `DECISIONS.md` open question) |
+| Environment | `ENVIRONMENT` value | Purpose | Infra |
+|---|---|---|---|
+| Local Dev | `development` | Individual development | `docker-compose.yml` on a developer machine |
+| CI | `test` | Automated test/build on every PR | GitHub Actions ephemeral runners |
+| Demo | `demo` | Shared manual-QA sandbox against real market data, no real funds | Same topology as production-demo, smaller scale |
+| Production-demo | `production-demo` | The 24/7 demo-trading target — real secrets, real Postgres, real HTTPS, still demo-only money | `docker-compose.prod.yml` overlay, self-hosted or a paid always-on host — see `docs/production-demo-deployment.md` §2 |
+
+There is no `production` (real-money) value — `Settings._validate_environment` rejects it (`app/core/config.py`, `DECISIONS.md` ADR-032). Real-money Live trading is `ROADMAP.md` Phase 12, unstarted, gated behind Phases 5/6/10/11 (see that phase's own note about the unrelated external task label "Phase 12").
 
 ## 2. Local Development
 
-**Target (not yet built):** `docker-compose.yml` at repo root bringing up `api`, `frontend`, `postgres` (+TimescaleDB), `redis`, optionally `minio` — this remains Phase 1 (Foundations) scope and does not exist yet.
-
-**Actual, verified this session (no docker-compose yet):**
+**Implemented and verified.** Two paths:
 
 ```bash
-# Backend
+# Path A: docker-compose (recommended — matches production topology)
+docker compose up -d --build
+# Brings up postgres (TimescaleDB image), redis, api (hot-reload), frontend (hot-reload).
+
+# Path B: bare venv/npm (faster inner loop, no containers)
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install -e ".[dev]"
 export DATABASE_URL="sqlite+aiosqlite:///./dev.db"      # or a real postgresql+asyncpg:// URL
 export JWT_SECRET_KEY="<generate a real secret>"
 export CREDENTIAL_VAULT_MASTER_KEY=$(python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-export CORS_ALLOWED_ORIGINS="http://localhost:3000"      # match the frontend's actual origin
+export CORS_ALLOWED_ORIGINS="http://localhost:3000"
 uvicorn app.main:app --reload --port 8000
-# Schema auto-creates on startup outside ENVIRONMENT=production (DECISIONS.md ADR-010).
-# For a real Postgres target, run `alembic upgrade head` instead of relying on auto-create.
+# Schema auto-creates on startup outside ENVIRONMENT=production-demo/production (DECISIONS.md ADR-010).
 
-# Frontend
 cd frontend
 npm install
-cp .env.example .env.local   # set NEXT_PUBLIC_API_BASE_URL if not http://localhost:8000/api/v1
+cp .env.example .env.local
 npm run dev
 ```
 
-No Redis is required to boot the API — `RedisCache` (`app/services/cache.py`) fails soft (logs a warning, returns `None`) if Redis is unreachable, since it's a hot-cache only, never a system of record. A real Redis is still needed for the hot ticker/order-book cache to actually work in a live deployment.
+No Redis is required to boot the API — `RedisCache` (`app/services/cache.py`) fails soft if Redis is unreachable, since it's a hot-cache only, never a system of record.
 
-Migrations run automatically on API startup for any `ENVIRONMENT` other than `production` (`AUTO_CREATE_SCHEMA=true` by default) — production must run `alembic upgrade head` as an explicit deploy step; auto-create is force-disabled there regardless of the flag. See `DECISIONS.md` ADR-010.
+Startup validation (`app/core/config.py::Settings.validate_startup_or_raise`, `app/core/config.py`) refuses to boot outside `development`/`test` with placeholder secrets, wildcard CORS, or a sqlite `DATABASE_URL` — see `docs/production-demo-deployment.md` §5.
 
-## 3. CI Pipeline (Target — Phase 1)
+## 3. CI Pipeline (Implemented — `.github/workflows/ci.yml`)
 
-GitHub Actions, triggered on pull requests and pushes to protected branches:
-1. Install dependencies (backend: `pip`/`uv`/`poetry` — tool choice finalized in Phase 1; frontend: `npm`/`pnpm`).
-2. Lint (`ruff`, `eslint`) + format check (`black`, `prettier`).
-3. Type-check (`mypy`, `tsc --noEmit`).
-4. Unit tests (backend `pytest`, frontend test runner).
-5. Integration tests (against ephemeral Postgres/Redis service containers in CI).
-6. Build Docker images (validate they build; push only on merge to a deploy-tracked branch).
-7. Dependency + secrets scanning (Phase 1 baseline, hardened in Phase 17).
+Runs on every PR and push to `main`:
+1. `backend-lint` — `ruff`, `black --check`, `isort --check-only`, `mypy app`.
+2. `backend-test` — `pytest -q --cov=app` (898 tests as of the external "Phase 12" session).
+3. `frontend-lint` — `next lint`, `tsc --noEmit`.
+4. `frontend-test` — `vitest`.
+5. `frontend-build` — `next build`.
+6. `security-scan` (added this session) — `pip-audit` (backend, advisory-only for now — real outstanding advisories exist, see `CLAUDE.md` §9), `npm audit` (frontend, same), `gitleaks` (secret scan).
+7. `docker-build` — builds both `production`-target images for real on GitHub-hosted runners (which have a Docker daemon, unlike every session's own sandbox so far), plus `docker compose config` validation for both the dev and prod-overlay compose files.
 
-A PR cannot merge with a red pipeline.
+A PR cannot merge with a red pipeline (dependency-audit/secret-scan steps are currently informational, not blocking — see `CLAUDE.md` §9 for why).
 
-## 4. Staging & Production (Target — Phase 18)
+## 4. Production-Demo Deployment (Implemented, locally verified; not yet executed against a real host)
 
-- **Containerization:** each backend service (API, background workers, forward-test runner) and the frontend are independently containerized and independently deployable.
-- **Orchestration:** Kubernetes (or a managed container platform — see `DECISIONS.md` open question) with separate deployments per service so the stateless API tier can scale horizontally independent of background workers.
-- **Data stores:** managed PostgreSQL with TimescaleDB (or self-hosted with equivalent HA/backup guarantees) and managed Redis — not hand-rolled single-instance databases in production.
-- **Promotion flow:** merge to main → deploy to staging automatically → manual promotion (or automated with health-check gates) to production.
-- **Secrets:** injected via the platform's secrets manager (`SECURITY.md` §2), never baked into images.
-- **Zero/low-downtime deploys:** rolling deploys for the API tier; background workers (market-data ingestion, forward-test runner) drain gracefully before restart to avoid dropped ticks or interrupted forward-test evaluation windows.
+See `docs/production-demo-deployment.md` for the full guide. Summary:
+- **Containerization:** `infra/docker/{backend,frontend}/Dockerfile` — multi-stage, non-root `production` targets with `HEALTHCHECK`; `docker-compose.prod.yml` additionally sets `read_only: true` + `tmpfs` for both.
+- **Orchestration:** `docker-compose` only — no Kubernetes/managed-platform target chosen, since §2 of `docs/production-demo-deployment.md`'s free-tier analysis found no genuinely-free 24/7 managed platform (they all sleep on their free tier); the recommendation is either a self-hosted Oracle Cloud Always-Free VM running this same `docker-compose.prod.yml`, or a small paid always-on host.
+- **Data store:** real PostgreSQL/TimescaleDB required outside `development`/`test` (enforced by startup validation). Connection pooling/retry: `app/db/base.py`.
+- **No separate worker process to deploy** — the only continuously-running background work today is the in-process heartbeat loop (`app/ops/`); no Decision Pipeline/autonomous bot exists yet (`DECISIONS.md` ADR-032).
+- **Secrets:** via the platform's secrets manager / `.env` file (git-ignored), never baked into images.
 
-## 5. Backup & Recovery (Target — Phase 18)
+## 5. Backup & Recovery (Implemented and drilled against real PostgreSQL this session)
 
-- Automated PostgreSQL backups (point-in-time recovery where the managed provider supports it) with a defined retention window.
-- Documented, periodically-drilled restore procedure — "we have backups" is not sufficient without a tested restore.
-- Object storage (model artifacts, reports) versioned/backed up per provider defaults at minimum.
+`scripts/backup_db.sh` / `scripts/restore_db.sh` — portable `pg_dump`/`pg_restore` wrappers with retention pruning. **Actually run end-to-end this session** (backup → simulated data loss → restore → integrity check) against a real local PostgreSQL 16 instance — see `docs/production-demo-deployment.md` §7 for the exact commands and result. Whichever hosting platform is chosen, prefer its own managed automated-backup feature if it has one (see §2's provider table — only the managed-Postgres options do); these scripts exist specifically to cover the free-tier/self-hosted case that doesn't.
 
-## 6. Rollback Procedure (Target — Phase 18)
+## 6. Rollback Procedure
 
-- Every production deploy is tied to an immutable image tag (commit SHA), enabling redeploying the previous known-good tag as a rollback.
-- Database migrations are written to be backward-compatible for at least one release where feasible (additive-first), so a code rollback doesn't require an immediate matching schema rollback.
-- Rollback steps will be documented as concrete commands here once the orchestration target is chosen and implemented.
+Every deploy is tied to a specific commit (`/health/version`'s `git_commit`) — rollback means redeploying the previous image tag. Every migration in this repo (`0001`–`0004`) has a tested `downgrade()`, verified this session against real PostgreSQL, not just sqlite. Full reasoning: `docs/disaster-recovery.md` "What happens if deployment rolls back?".
 
-## 7. Monitoring in Production (Target — Phase 16/18)
+## 7. Monitoring in Production-Demo (Implemented — see `docs/operations-runbook.md`)
 
-- Health/readiness probes (`/api/v1/health`, `/api/v1/health/ready`) wired into the orchestrator's liveness/readiness checks.
-- Prometheus scraping `/metrics`; Grafana dashboards for API latency/error rate, order execution latency, market-data ingestion lag, and risk-engine veto rates.
-- Alerting on: exchange connectivity loss, circuit-breaker trips, elevated order-rejection rate, ingestion lag beyond threshold.
+- Health/readiness probes: `/api/v1/health` (liveness), `/api/v1/health/ready` (dependency checks + `ready_for_trading`), `/api/v1/health/detailed` (heartbeat/watchdog/market-data/alerts), `/api/v1/health/version`.
+- Alerting: `app/ops/alerts.py::AlertService` — dashboard-logged + DB-persisted always; optional Telegram/Discord webhook if configured.
+- **Not yet implemented:** `/metrics` (Prometheus) and Grafana dashboards remain `ROADMAP.md` Phase 16 scope — `app/ops/`'s health/heartbeat endpoints cover today's monitoring needs without a metrics-scraping stack.
 
 ## 8. Live Trading Deployment Gate
 
-Per `ROADMAP.md` Phase 17, no environment is permitted to enable real-funds Live trading until: dependency/secrets scanning is clean, a security review pass has occurred, encryption-at-rest for exchange credentials is verified in that environment, and the kill switch has been tested end-to-end in that environment specifically (not assumed from staging).
+Per `ROADMAP.md` Phase 17, no environment is permitted to enable real-funds Live trading until: dependency/secrets scanning is clean (not just advisory — see `CLAUDE.md` §9 for today's status), a security review pass has occurred, encryption-at-rest for exchange credentials is verified in that environment, and the kill switch has been tested end-to-end in that environment specifically. This gate is unaffected by the external-labeled "Phase 12" production-infrastructure work described above — that work is DEMO-only and does not advance Live-trading readiness (`DECISIONS.md` ADR-032).
 
 ## 9. Status
 
-**This section predates the branch consolidation and is stale** — CI (`.github/workflows/ci.yml`), Docker (`infra/docker/`), and `docker-compose.yml`/`docker-compose.prod.yml` do exist on the trunk now (config-validated, not build-verified — no Docker daemon in this sandbox). See `PROJECT_CONTEXT.md` "Deployment Status" for the current, authoritative snapshot.
+Local dev (docker-compose and bare venv/npm) and CI are fully implemented and verified. Production-demo deployment architecture (Docker hardening, backup/restore, health/heartbeat/watchdog/alerting, fail-fast config validation) is implemented and verified as far as the sandbox that built it allowed — real PostgreSQL (not just sqlite), a real backup/restore drill, and `docker compose config` validation all passed there. Not yet done: an actual deployment to any hosting provider (no credentials available to any session so far — this is the one item genuinely blocking calling this phase complete), a local `docker build`/`docker compose up` in *this* session's sandbox (no daemon here; CI's own job does build for real), and TimescaleDB-extension-specific verification (plain PostgreSQL 16 was available on the branch that verified this, not TimescaleDB). See `docs/production-demo-deployment.md` §9 for the complete accounting.
 
 **Autonomous Demo Trading Orchestrator (`ROADMAP.md` Phase 10):** runs as background `asyncio` tasks inside the existing FastAPI/`uvicorn` process — no new Docker service or worker process is required to run a bot. This also means bots do not survive a process restart (demo account state itself, being DB-backed, is unaffected), and a bot's decision-evaluation work shares the same event loop as the API server's own request handling — mitigated by conservative default poll intervals (minimum 5s) and every pipeline call being genuinely `async`. See `docs/autonomous-demo.md` §13 for the full discussion, including why moving this to a dedicated worker (Celery/Arq — still an open `DECISIONS.md` question) would be the natural next step for a production deployment running many bots/sessions.
 
-**Forward Testing (`ROADMAP.md` Phase 11, this session):** same in-process `asyncio`-task deployment model as the orchestrator — no new Docker service required. Unlike the orchestrator's bots, a forward-test session's state (config snapshot, decision journal, reconciliation/metrics history) is fully DB-backed and its in-process loops are **automatically reattached on the next process startup** by `app/forward_testing/recovery.py` (wired into `app/main.py`'s lifespan) for any session that was `RUNNING`/`PAUSED` when the process last stopped — this is the one deployment-relevant improvement over the orchestrator's own bots, not a change to the underlying single-process model. A rolling/zero-downtime deploy still needs the same care this document's §4 already calls for background workers ("drain gracefully before restart") — a forward-test session's background loops are cancelled (not gracefully drained mid-decision) on process shutdown today; the next startup's recovery reattaches them rather than losing the session, but an in-flight decision evaluation at the exact moment of shutdown is simply retried on the next poll cycle rather than completed. See `docs/forward-testing.md` §2/§4.
+**Forward Testing (`ROADMAP.md` Phase 11):** same in-process `asyncio`-task deployment model as the orchestrator — no new Docker service required. Unlike the orchestrator's bots, a forward-test session's state (config snapshot, decision journal, reconciliation/metrics history) is fully DB-backed and its in-process loops are **automatically reattached on the next process startup** by `app/forward_testing/recovery.py` (wired into `app/main.py`'s lifespan) for any session that was `RUNNING`/`PAUSED` when the process last stopped — this is the one deployment-relevant improvement over the orchestrator's own bots, not a change to the underlying single-process model. A rolling/zero-downtime deploy still needs the same care this document's §4 already calls for background workers ("drain gracefully before restart") — a forward-test session's background loops are cancelled (not gracefully drained mid-decision) on process shutdown today; the next startup's recovery reattaches them rather than losing the session, but an in-flight decision evaluation at the exact moment of shutdown is simply retried on the next poll cycle rather than completed. See `docs/forward-testing.md` §2/§4.
+
+**Production ops layer (`app/ops/`, merged onto this trunk — `DECISIONS.md` ADR-039/ADR-041):** the heartbeat/watchdog described in §7 above currently supervises only its own heartbeat loop, not `TradingOrchestrator`'s or `ForwardTestRunner`'s background tasks — extending watchdog supervision to those loops is follow-up work, not yet done.

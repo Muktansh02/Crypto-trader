@@ -2,11 +2,21 @@ name: crypto-trader
 
 x-backend-env: &backend-env
   ENVIRONMENT: development
+  DEMO_ONLY: "true"
+  LIVE_TRADING_ENABLED: "false"
   DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/crypto_trader
   REDIS_URL: redis://redis:6379/0
   CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3100
   JWT_SECRET_KEY: dev-only-jwt-secret-change-me
-  CREDENTIAL_VAULT_MASTER_KEY: dev-only-vault-key-change-me-000000000000=
+  # Must be a syntactically valid Fernet key (32 urlsafe-base64 bytes) — the
+  # app constructs a CredentialVault unconditionally at startup. The
+  # previous placeholder here ("dev-only-vault-key-change-me-000000000000=")
+  # was NOT valid Fernet and would have crashed the API container on boot;
+  # never caught because Docker was never build-verified in a prior session
+  # (no daemon available then). Found and fixed this session — see
+  # DECISIONS.md ADR-032. Still a non-secret, dev-only, publicly-committed
+  # placeholder — never use this value outside local development.
+  CREDENTIAL_VAULT_MASTER_KEY: Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyMTI=
 
 services:
   postgres:

@@ -191,6 +191,8 @@ This does not map onto any single phase above — it is a research/evaluation ha
 
 ## Phase 12 — Live Trading Enablement
 
+**Note (`DECISIONS.md` ADR-032):** a task arrived in this repo's session history under the external label "Phase 12" ("Production Infrastructure + Deployment + Reliability", explicitly DEMO ONLY) that does **not** correspond to this phase — it never touches Live/real-money execution and left every dependency below (Phases 10/11) untouched. That work is tracked against Phases 15/16/18 in `TASKS.md` instead. This phase — real-money Live trading — remains unstarted and still gated behind Phases 5/6/10/11 exactly as below.
+
 - **Objectives:** Enable real-money execution via CoinDCX, gated by everything above.
 - **Deliverables:**
   - `LiveExecutionAdapter` wired to the CoinDCX adapter's order endpoints.

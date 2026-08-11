@@ -331,13 +331,14 @@ Does not map onto any single phase in §2's numbering above; it is a cross-cutti
 ## 18. Deployment
 
 - **Dev:** `docker-compose` bringing up API, frontend, PostgreSQL/TimescaleDB, Redis, and (optionally) MinIO for local object storage.
-- **CI:** GitHub Actions — lint, type-check, unit/integration tests, build images, on every PR.
-- **Prod (target, later phase):** Containerized services on Kubernetes (or a managed container platform), with separate deployments per service where it earns its keep (API, background workers, forward-test runner), horizontal scaling on the stateless API tier, managed PostgreSQL/Timescale and Redis.
-- Full detail in `DEPLOYMENT.md`.
+- **CI:** GitHub Actions — lint, type-check, unit/integration tests, dependency/secret scan, build images, on every PR.
+- **Production-demo (implemented, external task label "Phase 12" — see DECISIONS.md ADR-032):** `docker-compose.prod.yml` overlay (non-root, read-only-root-filesystem containers with `tmpfs` for writable paths), a fail-fast startup sequence (`app/main.py`'s lifespan: validate config → connect DB with retry → migrate → wire services → start the heartbeat watchdog), and an `app/ops/` reliability layer — `SystemStateService` (NORMAL/DEGRADED/HALTED/MAINTENANCE, gates new demo-order placement), a DB-persisted heartbeat, a generic supervised-restart watchdog, and an alerting abstraction (dashboard-logged + optional webhook). No orchestration platform beyond `docker-compose` is wired up — see `docs/production-demo-deployment.md` for the free-tier hosting analysis and what was/wasn't actually deployed.
+- **Prod (target, later phase — real-money, gated behind `ROADMAP.md` Phase 12+):** Containerized services on Kubernetes (or a managed container platform), with separate deployments per service where it earns its keep (API, background workers, forward-test runner), horizontal scaling on the stateless API tier, managed PostgreSQL/Timescale and Redis.
+- Full detail in `DEPLOYMENT.md`, `docs/production-demo-deployment.md`, `docs/disaster-recovery.md`, `docs/operations-runbook.md`.
 
 ## 19. Security
 
-- Defense in depth: input validation at API boundary, parameterized queries only (SQLAlchemy ORM, no raw string SQL), secrets never in source control, least-privilege DB roles, encrypted exchange credentials, audit logging of all trading and configuration-changing actions, rate limiting on public endpoints.
+- Defense in depth: input validation at API boundary, parameterized queries only (SQLAlchemy ORM, no raw string SQL), secrets never in source control, least-privilege DB roles, encrypted exchange credentials, audit logging of all trading and configuration-changing actions, rate limiting on public endpoints (`app/core/rate_limit.py`), security response headers (`app/core/security_headers.py`), fail-fast startup validation refusing to boot with placeholder secrets/wildcard CORS/sqlite outside dev/test (`Settings.validate_startup_or_raise`).
 - Full detail in `SECURITY.md`.
 
 ## 20. Future Scaling

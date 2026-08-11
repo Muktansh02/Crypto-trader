@@ -57,3 +57,39 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
     return user
+
+
+async def require_authenticated_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    settings: Settings = Depends(get_settings),
+) -> str:
+    """Signature/expiry-only auth check — no database lookup.
+
+    Task spec "EMERGENCY STOP": "must remain available even when ... market
+    data fails, analytics fails. The control path must be as independent as
+    reasonably possible." The kill switch and emergency stop are in-memory,
+    single-process state (`app/risk/pipeline.py`) with no DB dependency at
+    all; gating them behind `get_current_user` (which requires a DB round
+    trip to look up the user row) would make the safety control *less*
+    available exactly when the database is the thing failing. This
+    dependency still requires a validly-signed, unexpired access token — an
+    unauthenticated caller still cannot trip the switch — but never touches
+    the database, so it stays reachable during a DB outage. Returns the
+    token subject (user id string) for logging/audit purposes only.
+    """
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
+    try:
+        payload = decode_token(settings, credentials.credentials)
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid or expired token"
+        ) from exc
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not an access token")
+    subject = payload.get("sub")
+    if not subject:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid token subject"
+        )
+    return str(subject)

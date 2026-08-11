@@ -329,7 +329,8 @@ See `docs/autonomous-demo.md` §16 for the complete "Known Limitations" list wit
 
 ## Phase 12 — Live Trading Enablement (not started)
 
-- Target order flow (Trade Proposal → Live Safety Gate → CoinDCX Adapter → Real Order → Reconciliation → halt-on-mismatch) recorded in `ARCHITECTURE.md` §11.1 (see `DECISIONS.md` ADR-032) — design only; whether the Live Safety Gate is a separate check or folds into the existing Risk Engine gate is still open.
+- Target order flow (Trade Proposal → Live Safety Gate → CoinDCX Adapter → Real Order → Reconciliation → halt-on-mismatch) recorded in `ARCHITECTURE.md` §11.1 (see `DECISIONS.md` ADR-040) — design only; whether the Live Safety Gate is a separate check or folds into the existing Risk Engine gate is still open.
+- **Note:** two tasks arrived in this repo's session history labeled "Phase 12" that do **not** correspond to this section: "Research Lab, Ablation & Strategy Validation" (see Phase 10/11 sections above, `DECISIONS.md` ADR-037/038) and "Production Infrastructure + Deployment + Reliability, DEMO ONLY" (see `DECISIONS.md` ADR-039). The latter is tracked under Phases 15/16/18 below (each item it touched is marked `[~]` with a pointer to `app/ops/`/`docs/production-demo-deployment.md`/`docs/operations-runbook.md`/`docs/disaster-recovery.md`). This section (real-money Live trading) remains fully untouched and unstarted.
 - [ ] `LiveExecutionAdapter`
 - [ ] Mandatory MFA + explicit Live opt-in flow
 - [ ] Live-only risk defaults + prominent kill switch in UI
@@ -357,38 +358,38 @@ See `docs/autonomous-demo.md` §16 for the complete "Known Limitations" list wit
 - [ ] Alerts center
 - [ ] Update `README.md`, `CHANGELOG.md`
 
-## Phase 15 — Notifications & Alerting (not started)
+## Phase 15 — Notifications & Alerting (partially started via external "Phase 12" — see note above)
 
-- [ ] Notification Service (email + webhook)
-- [ ] Event triggers from Execution/Risk/system health
+- [~] Notification Service (email + webhook) — `app/ops/alerts.py::AlertService` implements the dashboard-log + optional Telegram/Discord webhook path (email not implemented); not yet wired to Execution/Risk-circuit-breaker events specifically (only watchdog escalation fires an alert today) — see `docs/operations-runbook.md` "Alerts"
+- [~] Event triggers from Execution/Risk/system health — watchdog escalation → `SystemStateService` HALTED + alert is implemented; Risk Engine circuit-breaker trips and repeated provider errors are not yet wired to `AlertService` (documented gap, not fixed)
 - [ ] SLA validation tests
-- [ ] Update `ARCHITECTURE.md`, `CHANGELOG.md`
+- [x] Update `ARCHITECTURE.md`, `CHANGELOG.md` — done as part of external "Phase 12"
 
-## Phase 16 — Observability (not started)
+## Phase 16 — Observability (partially started via external "Phase 12" — see note above)
 
 - [ ] Prometheus metrics export
 - [ ] Grafana dashboards
 - [ ] Structured log aggregation
 - [ ] Error tracking integration
-- [ ] Health/readiness probes
-- [ ] Update `DEPLOYMENT.md`, `CHANGELOG.md`
+- [x] Health/readiness probes — `/health`, `/health/live`, `/health/ready` (dependency checks + `ready_for_trading`), `/health/detailed` (heartbeat/watchdog/market-data/alerts), `/health/version` — see `API_REFERENCE.md` §13
+- [x] Update `DEPLOYMENT.md`, `CHANGELOG.md` — done as part of external "Phase 12"
 
-## Phase 17 — Security Hardening & Audit (not started)
+## Phase 17 — Security Hardening & Audit (partially started via external "Phase 12" — see note above)
 
-- [ ] Dependency vulnerability scanning in CI
-- [ ] Secrets-scanning in CI
+- [~] Dependency vulnerability scanning in CI — `pip-audit`/`npm audit` added, advisory-only (non-blocking) for now given real outstanding advisories neither was mass-upgraded to fix; see `CLAUDE.md` §9
+- [~] Secrets-scanning in CI — `gitleaks` added
 - [ ] Penetration test on auth + order-placement paths
 - [ ] Review encryption-at-rest for exchange credentials
-- [ ] Update `SECURITY.md`, `CHANGELOG.md`
+- [x] Update `SECURITY.md`, `CHANGELOG.md` — done as part of external "Phase 12" (§2/§3/§5/§11d)
 
-## Phase 18 — Production Deployment (not started)
+## Phase 18 — Production Deployment (partially started via external "Phase 12" — see note above; DEMO-only, not real-money production)
 
-- [ ] Kubernetes manifests / managed platform config
-- [ ] Managed PostgreSQL/Timescale + Redis provisioning
+- [ ] Kubernetes manifests / managed platform config — deliberately not pursued; `docker-compose.prod.yml` + free-tier hosting analysis instead, see `docs/production-demo-deployment.md` §2
+- [ ] Managed PostgreSQL/Timescale + Redis provisioning — no actual cloud deployment performed (no provider credentials in this sandbox); architecture/config is ready
 - [ ] CI/CD promotion pipeline (staging → production)
-- [ ] Rollback procedure documented + tested
-- [ ] Backup/restore drill
-- [ ] Update `DEPLOYMENT.md`, `CHANGELOG.md`
+- [x] Rollback procedure documented — `docs/disaster-recovery.md` "What happens if deployment rolls back?"; not tested against a real deployment (none exists)
+- [x] Backup/restore drill — **actually run** this session against a real local PostgreSQL 16 instance (`scripts/{backup_db,restore_db}.sh`), not just documented — see `docs/production-demo-deployment.md` §7
+- [x] Update `DEPLOYMENT.md`, `CHANGELOG.md` — done as part of external "Phase 12"; new `docs/production-demo-deployment.md`, `docs/disaster-recovery.md`, `docs/operations-runbook.md`
 
 ## Phase 19 — Documentation Finalization & Handover (not started)
 

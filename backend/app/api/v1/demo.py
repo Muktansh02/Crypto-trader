@@ -24,6 +24,7 @@ from app.services.demo_account_service import (
     DemoAccountNotFoundError,
     DemoAccountService,
     DemoOrderNotFoundError,
+    TradingHaltedError,
 )
 
 router = APIRouter(prefix="/demo", tags=["demo"])
@@ -259,6 +260,12 @@ async def place_order(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except TradingHaltedError as exc:
+        # 503, not 4xx — this is an operational condition (task spec
+        # "BUSINESS CONTINUITY": fail closed), not a malformed request.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=exc.reason
+        ) from exc
     return {
         "order": outcome.order.model_dump(mode="json"),
         "fills": [f.model_dump(mode="json") for f in outcome.fills],

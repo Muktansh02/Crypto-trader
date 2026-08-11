@@ -1231,3 +1231,49 @@ class StrategyCandidate(Base, TimestampMixin):
         Index("ix_strategy_candidates_experiment_id", "experiment_id"),
         Index("ix_strategy_candidates_user_status", "user_id", "status"),
     )
+
+
+class SystemHeartbeat(Base):
+    """Durable heartbeat row (task spec §"HEARTBEAT": "Persist bot heartbeat
+    periodically ... timestamp, bot ID, process ID, version, status, last
+    processed event"). One row per beat, append-only — `app/ops/heartbeat.py`
+    writes the latest and prunes old ones per `retention_max_rows`. Distinct
+    from `app/ops/state.py`'s in-memory `SystemStateService`, which is the
+    fast-path read for gating new order placement; this table is the durable
+    record `/health/detailed` and a restart can read back."""
+
+    __tablename__ = "system_heartbeats"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    recorded_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+    bot_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    process_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    version: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    last_processed_event: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    __table_args__ = (Index("ix_system_heartbeats_bot_id_recorded_at", "bot_id", "recorded_at"),)
+
+
+class AlertEvent(Base):
+    """Persisted alert log (task spec §"ALERTING"/"CRITICAL ALERTS") —
+    dashboard-visible history of every alert `app/ops/alerts.py::AlertService`
+    emitted, independent of whether the optional webhook adapter is
+    configured or reachable."""
+
+    __tablename__ = "alert_events"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    code: Mapped[str] = mapped_column(String(100), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    context: Mapped[dict] = mapped_column(JSON, default=dict)
+    delivered_webhook: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    __table_args__ = (Index("ix_alert_events_created_at", "created_at"),)
