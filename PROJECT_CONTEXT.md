@@ -217,7 +217,7 @@ Built `backend/app/research/` — a Quantitative Research & Evaluation Laborator
 ## Next Milestone
 
 All six previously-fragmented branches — Decision Pipeline/Orchestrator, Forward Testing/Readiness, Research Lab, the branch that had already reconciled those two, and Production Infrastructure — are now on one trunk (`DECISIONS.md` ADR-041), on top of the nine branches an earlier consolidation already merged (ADR-020/030/031). Per `ROADMAP.md`'s dependency ordering, the honest next steps are:
-1. **Run the full merged test suite as one and reconcile the counts** the source branches reported independently (1008/1008 on the Decision-Pipeline/Forward-Testing/Research-Lab lineage, 898/898 on the production-ops lineage) into one real number — see `TESTING.md` §8.
+1. ~~Run the full merged test suite as one and reconcile the counts~~ — **done**: 1065/1065 backend tests pass, 1 skipped; one test fixed (a kill-switch-unauthenticated proof that a sibling branch's admin-auth work had since closed) — see `TESTING.md` §8.
 2. **Unify the two risk gates** (`BasicDemoRiskGate` vs. the fuller `RiskEngine`) — `DECISIONS.md` ADR-033 documents why they're still separate. This is now the single most important correctness gap: `DecisionPipeline`-originated orders (from `TradingOrchestrator`/`ForwardTestRunner`) go through the full `RiskEngine`, but orders placed directly via the Demo API still only go through `BasicDemoRiskGate` — a hard prerequisite before `ROADMAP.md` Phase 12 (Live Trading) can even be considered.
 3. **An automated Live-eligibility promotion-policy workflow** on top of the Readiness Engine (`app/readiness/`) — the engine produces real, evidence-based gate results, and the Research Lab separately supports a *human-approved* `StrategyCandidate` workflow; neither automatically turns "all gates PASS for N days" into a Live-eligibility decision. Deliberately left as a human-reviewed judgment call — see `docs/forward-testing.md` §16 and `docs/research-lab.md`.
 4. **Extend `app/ops/`'s watchdog** to supervise `TradingOrchestrator`'s and `ForwardTestRunner`'s background tasks, not just the heartbeat loop — the bot loop the watchdog was originally built in anticipation of now exists on this trunk.
@@ -243,14 +243,10 @@ CI (`.github/workflows/ci.yml`, gained a `security-scan` job on the production-o
 
 ## Testing Status
 
-**Not yet re-verified as one combined suite post-merge** — re-run before trusting any single number. Each figure below is what the source branch that built it reported on its own, narrower trunk:
-- Decision Pipeline/Orchestrator/Forward Testing/Readiness/Research Lab/`StrategyCandidate` lineage: **1008/1008 backend tests passing**, 1 skipped (optional Chronos-Bolt dependency), 1 documented pre-existing flaky test under full-suite sqlite lock contention (`test_starting_twice_raises`, `DECISIONS.md` ADR-036). `ruff check`, `black --check`, `mypy app` clean. Frontend `next lint`/`tsc --noEmit`/`next build` all pass, including the "Strategy Candidates" dashboard panel.
-- Production-ops lineage: **898/898 backend tests passing**, 1 skipped. `ruff check`, `black --check`, `isort --check-only`, `mypy app` clean. Frontend unchanged/not re-verified on that branch.
-See `TESTING.md` §8 for the full breakdown and what needs re-running.
+**Re-verified as one combined suite post-merge: 1065/1065 backend tests pass, 1 skipped** (optional Chronos-Bolt dependency) — reconciles the two source branches' independently-reported counts (1008/1008 on the Decision-Pipeline/Forward-Testing/Research-Lab lineage, 898/898 on the production-ops lineage). `test_starting_twice_raises` (the documented pre-existing flaky-under-load test, `DECISIONS.md` ADR-036) did not flake on this run. One test needed a real fix, not just a re-run: a kill-switch-endpoint-is-unauthenticated proof (`docs/system-audit.md` CRITICAL-2, true when written) started failing once the production-ops branch's admin-auth fix (`DECISIONS.md` ADR-039) merged in alongside it — flipped to assert `401` is now required. `ruff check`, `black --check`, `mypy app` (235 files) all clean. Frontend: 16/16 tests pass, `next lint`/`tsc --noEmit`/`next build` all clean (12 routes, including the new `/forward-testing`/`/research` pages). See `TESTING.md` §8 for the full breakdown.
 
 ## Current Blockers
 
-- **Test suite not re-verified together** post six-branch merge — see Testing Status above.
 - No Postgres+TimescaleDB instance available in this session's sandbox to re-validate the fully-merged `0001`–`0007` migration chain (individual sub-chains were validated on their source branches' own sandboxes, not together).
 - No Docker daemon available in this session's sandbox to build-verify the Docker images/compose stack (a prior source branch's sandbox did have one and used it).
 - No cloud provider credentials available in any session's sandbox — `docs/production-demo-deployment.md`'s hosting recommendation is researched, not executed.
@@ -262,7 +258,7 @@ See `TESTING.md` §8 for the full breakdown and what needs re-running.
 ## How to Resume
 
 1. Read `CLAUDE.md`, then this file, then `TASKS.md`, then `docs/strategy-engine.md`/`docs/risk-engine.md`/`docs/model-selection.md`/`docs/llm-architecture.md`/`docs/autonomous-demo.md`/`docs/forward-testing.md`/`docs/research-lab.md`/`docs/operations-runbook.md` depending which layer you're touching.
-2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` to confirm the suite passes — this is the first real combined run since the six-branch merge, so treat any discrepancy from the individually-reported 1008/898 counts as expected until reconciled, not as a regression to panic about.
+2. `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"` (add `,forecasting` for the optional Chronos-Bolt dependency) then `pytest -q` (with `DATABASE_URL`/`JWT_SECRET_KEY`/`CREDENTIAL_VAULT_MASTER_KEY` set, as CI does — see `.github/workflows/ci.yml`) to confirm the suite still passes — 1065/1065, 1 skipped, as of this merge.
 3. `cd frontend && npm install && npm run build` to confirm the frontend still builds.
 4. Confirm scope with the user before starting the next phase — see "Next Milestone" above.
 5. Do not assume the Risk Engine (`app/risk/`) is unified with `BasicDemoRiskGate`. Orders placed directly via the Demo API still only go through `BasicDemoRiskGate`; `DecisionPipeline`-originated orders (from `TradingOrchestrator`/`ForwardTestRunner`) separately run the full `RiskEngine` upstream. See `DECISIONS.md` ADR-030/ADR-033 and `RISK_ENGINE.md`.

@@ -149,16 +149,22 @@ class TestRiskEngineKillSwitchDoesNotStopDemoOrders:
         )
 
 
-class TestRiskRouterEndpointsAreUnauthenticated:
-    """Companion finding: the endpoints used above to trip platform-wide
-    safety controls require no authentication at all — anyone who can reach
-    the API can flip them, not just an authorized operator."""
+class TestRiskRouterKillSwitchRequiresAuth:
+    """Companion finding at the time `docs/system-audit.md` CRITICAL-2 was
+    written: the endpoints used above to trip platform-wide safety controls
+    required no authentication at all — anyone who could reach the API
+    could flip them, not just an authorized operator. The six-branch
+    consolidation merge (`DECISIONS.md` ADR-041) brought in a sibling
+    branch's admin-auth fix for these exact endpoints (`DECISIONS.md`
+    ADR-039) that CRITICAL-2's own branch never saw — this test now
+    asserts the fixed, closed state instead of the vulnerability."""
 
-    def test_kill_switch_endpoint_has_no_auth_dependency(self, demo_client):
+    def test_kill_switch_endpoint_requires_auth(self, demo_client):
         # No Authorization header set on `demo_client` at all.
         resp = demo_client.post("/api/v1/risk/kill-switch", json={"enabled": True})
-        assert resp.status_code == 200, (
-            "kill-switch endpoint should require authentication for a "
-            "safety-critical, state-mutating control, but currently accepts "
-            "unauthenticated requests"
+        assert resp.status_code == 401, (
+            "kill-switch endpoint is a safety-critical, state-mutating "
+            "control and must require authentication — CRITICAL-2 in "
+            "docs/system-audit.md, closed by the admin-auth work merged in "
+            "DECISIONS.md ADR-039/041"
         )
