@@ -201,6 +201,64 @@ Deterministic, config-driven, and always in the critical path (see `RISK_ENGINE.
 
 **Implemented (Demo mode only — `backend/app/execution/`):** `ExecutionEngine` ABC + `DemoExecutionEngine` (fully implemented) + `LiveExecutionEngine` (permanently disabled stub, `live_engine.py` — raises unconditionally, no exchange-client reference anywhere in the module, proven by `tests/security/test_no_live_execution.py`). `DemoExecutionEngine` composes: `state_machine.py` (order lifecycle, CREATED→...→terminal, invalid transitions rejected), `market_simulator.py` (order-book-walk or synthetic-candle-volume market/limit fills, spread/mid capture, partial fills), `stops.py` (stop-loss/take-profit fixed-price/fixed-%/ATR, trailing-stop that never retreats), `fees.py` + `slippage.py` (configurable, documented placeholder defaults — ADR-016/ADR-020), `latency.py`. Order-quantity reservation (`VirtualLedger.lock_cash`/`lock_asset`) prevents double-spend across concurrently open orders (ADR-018). `FORWARD_TEST`/`LIVE` modes and idempotent-submission/reconciliation against a *real* exchange remain unimplemented — Demo mode never calls an exchange adapter at all.
 
+### 11.1 Live Order Flow & Safety Gate (target design — not yet implemented)
+
+The following sequence is the target design for how a `TradeDecision` reaches a real CoinDCX order once Live mode is enabled (`ROADMAP.md` Phase 12). **No part of this flow exists in the codebase today.** `LiveExecutionEngine` is a permanently-disabled stub (§11 above), `Settings.live_trading_enabled` is hard-clamped `False` in code — not just config, see `CLAUDE.md` §9 "Known Issues" — and there is no reconciliation-triggered halt anywhere in the codebase. This subsection records the design so a future Phase 12 session implements against an agreed shape rather than inventing one ad hoc; it does not authorize starting that work now (see `CLAUDE.md` §7 item 3 and item 7).
+
+```
+REAL-TIME MARKET DATA
+        │
+        ▼
+DECISION PIPELINE (§9)
+        │
+   ┌────┴────┐
+   ▼         ▼
+AI/LLM    Risk Engine
+ADVISORY    (§10)
+   │         │
+   └────┬────┘
+        ▼
+  TRADE PROPOSAL
+        │
+        ▼
+ LIVE SAFETY GATE
+  │    │    │
+  │    │    └── Kill switch
+  │    └─────── Capital limit
+  └──────────── Daily loss limit
+        │
+   ┌────┴────┐
+   ▼         ▼
+BLOCKED   APPROVED
+             │
+             ▼
+      CoinDCX Adapter
+             │
+             ▼
+        REAL ORDER
+             │
+             ▼
+      RECONCILIATION
+        │        │
+        ▼        ▼
+  CoinDCX state  Local state
+        │        │
+        └───┬────┘
+             ▼
+        MISMATCH?
+             │
+             ▼
+      HALT TRADING
+```
+
+Mapping onto existing/target modules, so this diagram doesn't float free of the rest of the document:
+- **Decision Pipeline** — §9 above; aggregates Strategy/Forecast/AI-Advisory signals into a `TradeDecision`. Not yet built (`backend/app/decision_pipeline` does not exist).
+- **AI/LLM Advisory** and **Risk Engine** as two of the Decision Pipeline's inputs — §9.4 and §10 respectively. Both exist today as standalone, independently-reachable modules (`/api/v1/ai`, `/api/v1/risk`) but are not yet wired into a Decision Pipeline or into each other — see §9.4's and §10's own "Implementation status" notes.
+- **Trade Proposal** — the `TradeDecision` described in §9.5, prior to any Live-specific authorization check.
+- **Live Safety Gate** — a Live-mode-specific check, downstream of (not a replacement for) the Risk Engine gate in §9.3/§10. Kill switch, capital limit, and daily loss limit already exist as circuit breakers inside the Risk Engine implementation (§10 item 2, `backend/app/risk/pipeline.py`/`state.py`). Whether "Live Safety Gate" ends up as a thin final re-check ahead of order submission or is folded entirely into the existing Risk Engine gate is an open question left for the `DECISIONS.md` entry that authorizes Phase 12 — this diagram deliberately does not prejudge it.
+- **CoinDCX Adapter → Real Order** — the live order-placement path. `IExchangeAdapter`/`CoinDCXProvider` (§5) currently expose no order-placement method at all, and `LiveExecutionEngine` (§11) is a permanently-disabled stub by design — both are intentional safety gaps, not oversights.
+- **Reconciliation → Mismatch? → Halt Trading** — extends the drift-detection reconciliation already described in §14 (Portfolio Management) with an explicit automatic-halt-on-mismatch policy. Neither the automatic halt nor the Portfolio Service itself exist in the codebase yet (see `CLAUDE.md` §3 "Explicitly NOT done").
+
 ## 12. Backtesting Engine
 
 - Replays historical market data through the *same* Strategy Engine, Forecasting Engine (using point-in-time model versions, no look-ahead), Decision Pipeline, and Risk Engine as live trading — the only swapped component is the Execution Engine, replaced with a `SimulatedExecutionAdapter` that models fills, slippage, and fees.

@@ -4,6 +4,9 @@ All notable changes to this project are recorded here, most recent first. Format
 
 ## [Unreleased]
 
+### Added — 2026-08-11 (Live Order Flow & Safety Gate — target design only)
+- `ARCHITECTURE.md` §11.1 "Live Order Flow & Safety Gate (target design — not yet implemented)": records a supplied diagram of the intended live-order path (Decision Pipeline → AI/LLM Advisory + Risk Engine → Trade Proposal → Live Safety Gate → CoinDCX Adapter → Real Order → Reconciliation → halt-on-mismatch), mapped explicitly onto existing/planned modules (§9, §10, §5, §11, §14). Documentation only — no application code, tests, or API surface changed; `LIVE_TRADING_ENABLED`/`live_trading_enabled` remain hard-clamped `False`. See `DECISIONS.md` ADR-032 for why this was scoped as documentation-only rather than implementation.
+
 ### Added — 2026-08-08 (AI Advisory branch merged onto trunk; external task label "Phase 8")
 - **AI Advisory / LLM Market Intelligence Engine** (`backend/app/ai_advisory`, `backend/app/api/v1/ai_router.py`), merged onto the consolidated trunk from its own independent branch (see `DECISIONS.md` ADR-031) — a standalone, DB/exchange-independent module:
   - `app/ai_advisory/evidence.py` + `evidence_builder.py`: standardized `DecisionEvidence` packet with per-item freshness/staleness tracking and a construction-time no-look-ahead guard; reuses real Strategy Engine `Signal`/`MarketRegime` output unmodified, with explicitly documented conservative placeholders for the trunk's real Forecast/Portfolio/Risk output (not yet auto-wired in).

@@ -234,6 +234,7 @@ Note: the "AI Advisory / LLM Market Intelligence Engine" section above already i
 
 ## Phase 10 — Decision Pipeline (not started)
 
+- Target `TradeDecision` shape and how it feeds into Phase 12's Live Safety Gate is recorded in `ARCHITECTURE.md` §11.1 (see `DECISIONS.md` ADR-032) — design only, not yet implemented.
 - [ ] Signal Aggregator implementation (weighting scheme per `DECISIONS.md`)
 - [ ] `TradeDecision` model
 - [ ] Immutable Decision Audit Log persistence
@@ -251,6 +252,7 @@ Note: the "AI Advisory / LLM Market Intelligence Engine" section above already i
 
 ## Phase 12 — Live Trading Enablement (not started)
 
+- Target order flow (Trade Proposal → Live Safety Gate → CoinDCX Adapter → Real Order → Reconciliation → halt-on-mismatch) recorded in `ARCHITECTURE.md` §11.1 (see `DECISIONS.md` ADR-032) — design only; whether the Live Safety Gate is a separate check or folds into the existing Risk Engine gate is still open.
 - [ ] `LiveExecutionAdapter`
 - [ ] Mandatory MFA + explicit Live opt-in flow
 - [ ] Live-only risk defaults + prominent kill switch in UI
